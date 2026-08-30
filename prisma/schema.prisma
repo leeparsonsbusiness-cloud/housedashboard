@@ -1,0 +1,115 @@
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+model Property {
+  id                   String                 @id @default(cuid())
+  name                 String
+  address              String
+  imageUrl             String
+  totalRooms           Int                    @default(6)
+  createdAt            DateTime               @default(now())
+
+  rooms                Room[]
+  maintenanceTickets   MaintenanceTicket[]
+  paymentTransactions  PaymentTransaction[]
+  urgentAlerts         UrgentAlert[]
+  leads                Lead[]
+}
+
+model Room {
+  id              String              @id @default(cuid())
+  propertyId      String
+  property        Property            @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  roomNumber      String              // "Room 1", "Room 2", ... "Room 6"
+  monthlyRent     Float
+  status          String              @default("OCCUPIED") // OCCUPIED, VACANT, NOTICE_GIVEN
+
+  tenants         Tenant[]
+  tickets         MaintenanceTicket[]
+  createdAt       DateTime            @default(now())
+
+  @@unique([propertyId, roomNumber])
+}
+
+model Tenant {
+  id                  String               @id @default(cuid())
+  roomId              String?
+  room                Room?                @relation(fields: [roomId], references: [id])
+  name                String
+  phone               String
+  email               String
+  moveInDate          DateTime
+  moveOutDate         DateTime?
+  status              String               @default("ACTIVE") // ACTIVE, NOTICE_GIVEN, PAST
+  emergencyContact    String?
+  documents           String?              // JSON array of documents
+  notes               String?
+
+  paymentTransactions PaymentTransaction[]
+  createdAt           DateTime             @default(now())
+}
+
+model Lead {
+  id             String    @id @default(cuid())
+  propertyId     String?
+  property       Property? @relation(fields: [propertyId], references: [id])
+  name           String
+  phone          String
+  email          String?
+  source         String    // AIRBNB, CRAIGSLIST, SPAREROOM, SOCIAL, DIRECT
+  status         String    @default("LEADS") // LEADS, RUNNING_BACKGROUND_CHECK, WAITING_TOUR_SCHEDULE, TOUR_SCHEDULED, APPROVED, DENIED
+  initialMessage String?
+  osintStatus    String    @default("CLEAR") // CLEAR, INCOMPLETE, FLAGGED
+  osintDossier   String?   // JSON string
+  autoReplySent  Boolean   @default(false)
+  monthBatch     String    // e.g., "2026-08" or "2026-09"
+  createdAt      DateTime  @default(now())
+}
+
+model PaymentTransaction {
+  id               String    @id @default(cuid())
+  tenantId         String?
+  tenant           Tenant?   @relation(fields: [tenantId], references: [id])
+  propertyId       String?
+  property         Property? @relation(fields: [propertyId], references: [id])
+  rawSenderName    String
+  amount           Float
+  paymentMethod    String    // ZELLE, VENMO, CASH_APP, APPLE_PAY, CASH
+  status           String    @default("PAID") // PAID, NOT_PAID
+  month            String    // e.g. "2026-08"
+  transactionDate  DateTime  @default(now())
+  rawEmailSnippet  String?
+}
+
+model MaintenanceTicket {
+  id          String    @id @default(cuid())
+  propertyId  String
+  property    Property  @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  roomId      String?
+  room        Room?     @relation(fields: [roomId], references: [id])
+  roomNumber  String?
+  title       String
+  description String
+  category    String    @default("GENERAL") // PLUMBING, ELECTRICAL, APPLIANCE, GENERAL
+  urgency     String    @default("P3_ROUTINE") // P1_URGENT, P2_MEDIUM, P3_ROUTINE
+  status      String    @default("OPEN") // OPEN, IN_PROGRESS, RESOLVED
+  createdAt   DateTime  @default(now())
+}
+
+model UrgentAlert {
+  id          String    @id @default(cuid())
+  propertyId  String?
+  property    Property? @relation(fields: [propertyId], references: [id])
+  title       String
+  message     String
+  type        String    // MAINTENANCE_P1, UNMATCHED_PAYMENT, EXPIRING_NOTICE
+  referenceId String?
+  isDismissed Boolean   @default(false)
+  createdAt   DateTime  @default(now())
+}
