@@ -68,7 +68,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
         <div className="space-y-1">
           <div className="flex items-center gap-2 text-amber-500 font-serif font-bold text-xs uppercase tracking-widest">
             <Lock className="w-3.5 h-3.5" />
-            <span>Owner Financial Ledger</span>
+            <span>Geo's Financial Ledger</span>
           </div>
           <h1 className="text-xl sm:text-2xl font-serif font-bold text-sand-100 tracking-tight">
             Monthly Rent Collections & Payment Status

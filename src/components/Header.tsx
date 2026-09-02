@@ -84,7 +84,7 @@ export const Header: React.FC<HeaderProps> = ({
               </button>
             )}
 
-            {/* Owner Only: MGMT Reminders */}
+            {/* Geo Only: MGMT Reminders */}
             {activeRole === "OWNER" && (
               <button
                 onClick={() => onTabChange("REMINDERS")}
@@ -99,7 +99,7 @@ export const Header: React.FC<HeaderProps> = ({
               </button>
             )}
 
-            {/* Owner Only: Payment Ledger */}
+            {/* Geo Only: Payment Ledger */}
             {activeRole === "OWNER" && (
               <button
                 onClick={() => onTabChange("LEDGER")}
@@ -142,7 +142,7 @@ export const Header: React.FC<HeaderProps> = ({
                 }`}
               >
                 <span>👑</span>
-                <span className="hidden sm:inline">Owner View</span>
+                <span className="hidden sm:inline">Geo's View</span>
               </button>
 
               <button
@@ -157,7 +157,7 @@ export const Header: React.FC<HeaderProps> = ({
                 }`}
               >
                 <span>🛠️</span>
-                <span className="hidden sm:inline">Manager (Lee)</span>
+                <span className="hidden sm:inline">Manager</span>
               </button>
             </div>
 

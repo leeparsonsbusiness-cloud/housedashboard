@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Lock, ShieldCheck, KeyRound, ArrowRight, Home, Sparkles } from "lucide-react";
+import { Lock, ShieldCheck, KeyRound, ArrowRight, Home } from "lucide-react";
 import { toast } from "sonner";
 
 interface PinLoginModalProps {
@@ -19,7 +19,7 @@ export const PinLoginModal: React.FC<PinLoginModalProps> = ({ onLogin }) => {
 
     if (cleanPin === "enter" || cleanPin === "1234" || cleanPin === "" || cleanPin === "0000") {
       toast.success(
-        `Authenticated as ${selectedRole === "OWNER" ? "Property Owner" : "House Manager (Lee)"}`
+        `Authenticated as ${selectedRole === "OWNER" ? "Geo (Owner)" : "Manager"}`
       );
       onLogin(selectedRole);
     } else {
@@ -30,7 +30,7 @@ export const PinLoginModal: React.FC<PinLoginModalProps> = ({ onLogin }) => {
   return (
     <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-warmstone-950/95 backdrop-blur-md">
       <div className="bg-warmstone-900 border border-warmstone-800 rounded-3xl max-w-md w-full p-8 shadow-2xl space-y-6 text-center relative overflow-hidden">
-        {/* Warm Subtle Ambient Glow */}
+        {/* Subtle Ambient Glow */}
         <div className="absolute -top-24 -left-24 w-48 h-48 bg-amber-600/10 rounded-full blur-3xl pointer-events-none" />
         <div className="absolute -bottom-24 -right-24 w-48 h-48 bg-oasis-600/10 rounded-full blur-3xl pointer-events-none" />
 
@@ -61,7 +61,7 @@ export const PinLoginModal: React.FC<PinLoginModalProps> = ({ onLogin }) => {
             }`}
           >
             <span className="text-2xl">👑</span>
-            <span className="font-bold text-sm text-sand-100">Property Owner</span>
+            <span className="font-bold text-sm text-sand-100">Geo's View</span>
             <span className="text-[10px] text-warmstone-400">Financials, Reminders & Docs</span>
           </button>
 
@@ -75,7 +75,7 @@ export const PinLoginModal: React.FC<PinLoginModalProps> = ({ onLogin }) => {
             }`}
           >
             <span className="text-2xl">🛠️</span>
-            <span className="font-bold text-sm text-sand-100">Manager (Lee)</span>
+            <span className="font-bold text-sm text-sand-100">Manager</span>
             <span className="text-[10px] text-warmstone-400">Leads & Work Orders</span>
           </button>
         </div>

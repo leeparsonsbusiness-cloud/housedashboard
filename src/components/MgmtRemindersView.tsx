@@ -160,14 +160,14 @@ export const MgmtRemindersView: React.FC = () => {
         <div className="space-y-1.5 z-10">
           <div className="flex items-center gap-2 text-amber-500 font-serif font-bold text-xs uppercase tracking-widest">
             <CalendarCheck2 className="w-4 h-4" />
-            <span>Owner Command • Manager Reminders</span>
+            <span>Geo's Command • Manager Reminders</span>
           </div>
           <h1 className="text-xl sm:text-2xl font-serif font-bold text-sand-100 tracking-tight">
             Weekly Manager Duties & Automated Reminders
           </h1>
           <p className="text-xs text-warmstone-400 max-w-2xl leading-relaxed">
-            Set recurring operational duties for House Managers (Lee). Reminders are automatically formatted into a structured checklist and dispatched to{" "}
-            <strong className="text-sand-200">leeparsonsbusiness@gmail.com</strong>.
+            Configure weekly checklists and operating duties to automatically dispatch via email to House Managers. Reminders are automatically formatted and sent to{" "}
+            <strong className="text-sand-200">{targetEmail}</strong>.
           </p>
         </div>
 
@@ -187,7 +187,7 @@ export const MgmtRemindersView: React.FC = () => {
             className="px-5 py-2.5 bg-gradient-to-r from-amber-700 to-amber-800 hover:from-amber-600 hover:to-amber-700 text-sand-50 border border-amber-600/50 rounded-2xl text-xs font-bold flex items-center gap-2 transition-all shadow-lg shadow-amber-950/60 disabled:opacity-50"
           >
             <Send className="w-3.5 h-3.5 text-amber-200" />
-            <span>{isSending ? "Dispatching..." : "Send Checklist Email to Lee Now"}</span>
+            <span>{isSending ? "Dispatching..." : "Send Checklist Email to Manager Now"}</span>
           </button>
         </div>
       </div>
@@ -199,7 +199,7 @@ export const MgmtRemindersView: React.FC = () => {
             Active Operating Duties ({reminders.filter((r) => r.isActive).length} Scheduled)
           </h2>
           <span className="text-xs text-warmstone-500">
-            Target Email: <strong className="text-sand-300">{targetEmail}</strong>
+            Target Manager Email: <strong className="text-sand-300">{targetEmail}</strong>
           </span>
         </div>
 
@@ -313,7 +313,7 @@ export const MgmtRemindersView: React.FC = () => {
               </button>
             </div>
 
-            <form onSubmit={handleCreateReminder} className="space-y-4 text-xs">
+            <form onSubmit={handleCreateReminder} className="space-y-4 text-xs font-sans">
               <div>
                 <label className="block font-semibold uppercase tracking-wider text-warmstone-400 mb-1">
                   Duty Title *

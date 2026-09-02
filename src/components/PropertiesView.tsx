@@ -67,7 +67,7 @@ export const PropertiesView: React.FC<PropertiesViewProps> = ({
             </div>
             <div>
               <h3 className="text-sm font-serif font-bold text-sand-100">
-                Bulk Spreadsheet Roster & Tenant Importer
+                Bulk Spreadsheet Roster & Tenant Importer (Geo's Tool)
               </h3>
               <p className="text-xs text-warmstone-400 mt-0.5">
                 Upload your property spreadsheets to automatically insert and sort tenants, room numbers, rents, and move-in dates across the entire command center.

@@ -56,7 +56,7 @@ export const PropertyDrawer: React.FC<PropertyDrawerProps> = ({
   const [noticeModalOpen, setNoticeModalOpen] = useState<boolean>(false);
   const [moveOutDate, setMoveOutDate] = useState<string>("2026-09-01");
 
-  // File Upload states (Owner Only)
+  // File Upload states (Geo Only)
   const [isUploadingDoc, setIsUploadingDoc] = useState(false);
   const [docCategory, setDocCategory] = useState("LEASE_AGREEMENT");
   const [customDocName, setCustomDocName] = useState("");
@@ -80,7 +80,7 @@ export const PropertyDrawer: React.FC<PropertyDrawerProps> = ({
 
   const handleSelectTenant = (tenant: any) => {
     if (activeRole !== "OWNER") {
-      toast.info("Confidential Tenant Profile & Lease Agreements are restricted to the Owner Dashboard.");
+      toast.info("Confidential Tenant Profile & Lease Agreements are restricted to Geo's Dashboard.");
       return;
     }
     setSelectedTenant(tenant);
@@ -272,7 +272,7 @@ export const PropertyDrawer: React.FC<PropertyDrawerProps> = ({
                 className="px-3.5 py-1.5 bg-amber-800/60 hover:bg-amber-700/70 text-sand-100 border border-amber-600/40 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all shadow-sm"
               >
                 <Plus className="w-3.5 h-3.5 text-amber-300" />
-                <span>{activeRole === "MANAGER" ? "Submit Work Order" : "Log Work Order"}</span>
+                <span>{activeRole === "MANAGER" ? "Submit Work Order to Geo" : "Log Work Order"}</span>
               </button>
             </div>
 
@@ -439,7 +439,7 @@ export const PropertyDrawer: React.FC<PropertyDrawerProps> = ({
                   {activeRole === "MANAGER" && (
                     <span className="text-[11px] text-warmstone-500 flex items-center gap-1">
                       <Lock className="w-3 h-3 text-amber-500/80" />
-                      <span>Lease documents restricted to Owner View</span>
+                      <span>Lease documents restricted to Geo's View</span>
                     </span>
                   )}
                 </div>
@@ -508,7 +508,7 @@ export const PropertyDrawer: React.FC<PropertyDrawerProps> = ({
                               ) : (
                                 <span className="text-[10px] text-warmstone-500 flex items-center gap-1">
                                   <Lock className="w-3 h-3 text-warmstone-600" />
-                                  <span>Owner Private</span>
+                                  <span>Geo Private</span>
                                 </span>
                               )}
                             </div>
@@ -535,7 +535,7 @@ export const PropertyDrawer: React.FC<PropertyDrawerProps> = ({
         </div>
       </div>
 
-      {/* 4. OWNER-ONLY TENANT PROFILE & CONFIDENTIAL DOCUMENTS MODAL */}
+      {/* 4. GEO-ONLY TENANT PROFILE & CONFIDENTIAL DOCUMENTS MODAL */}
       {selectedTenant && activeRole === "OWNER" && (
         <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-in fade-in">
           <div className="bg-warmstone-900 border border-warmstone-700 rounded-3xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 sm:p-7 shadow-2xl space-y-6 relative">
@@ -561,7 +561,7 @@ export const PropertyDrawer: React.FC<PropertyDrawerProps> = ({
                     </span>
                   </div>
                   <p className="text-xs text-warmstone-400 mt-0.5">
-                    Confidential Tenant File • {selectedRoom?.roomNumber || "Room"} ({property.name})
+                    Geo's Confidential File • {selectedRoom?.roomNumber || "Room"} ({property.name})
                   </p>
                 </div>
               </div>
@@ -618,7 +618,7 @@ export const PropertyDrawer: React.FC<PropertyDrawerProps> = ({
               </div>
             )}
 
-            {/* CONFIDENTIAL DOCUMENTS SECTION (Owner Upload & Viewing) */}
+            {/* CONFIDENTIAL DOCUMENTS SECTION */}
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <h3 className="text-xs font-serif font-bold uppercase tracking-wider text-sand-200 flex items-center gap-2">
@@ -749,7 +749,7 @@ export const PropertyDrawer: React.FC<PropertyDrawerProps> = ({
             {/* Notes & Move Out Notice Logger */}
             <div className="bg-warmstone-950 p-4 rounded-2xl border border-warmstone-800 space-y-3 font-sans">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-sand-200">Owner Confidential Notes</span>
+                <span className="text-xs font-bold text-sand-200">Geo's Confidential Notes</span>
                 {!isEditingNotes ? (
                   <button
                     onClick={() => setIsEditingNotes(true)}
