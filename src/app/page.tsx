@@ -6,6 +6,7 @@ import { PropertiesView } from "@/components/PropertiesView";
 import { PipelineView } from "@/components/PipelineView";
 import { LedgerView } from "@/components/LedgerView";
 import { MaintenanceView } from "@/components/MaintenanceView";
+import { MgmtRemindersView } from "@/components/MgmtRemindersView";
 import { PropertyDrawer } from "@/components/PropertyDrawer";
 import { OsintDossierModal } from "@/components/OsintDossierModal";
 import { AssignPaymentModal } from "@/components/AssignPaymentModal";
@@ -17,7 +18,7 @@ import { toast } from "sonner";
 export default function Home() {
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
   const [authChecked, setAuthChecked] = useState<boolean>(false);
-  const [currentTab, setCurrentTab] = useState<"PROPERTIES" | "PIPELINE" | "LEDGER" | "MAINTENANCE">("PROPERTIES");
+  const [currentTab, setCurrentTab] = useState<"PROPERTIES" | "PIPELINE" | "LEDGER" | "MAINTENANCE" | "REMINDERS">("PROPERTIES");
   const [activeRole, setActiveRole] = useState<"OWNER" | "MANAGER">("MANAGER");
 
   // Data states
@@ -112,7 +113,7 @@ export default function Home() {
   };
 
   if (!authChecked) {
-    return <div className="min-h-screen bg-slate-950" />;
+    return <div className="min-h-screen bg-warmstone-950" />;
   }
 
   if (!isAuthenticated) {
@@ -120,8 +121,8 @@ export default function Home() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col selection:bg-blue-600/30 selection:text-blue-200">
-      {/* Top Header */}
+    <div className="min-h-screen bg-warmstone-950 text-sand-100 flex flex-col selection:bg-amber-800/40 selection:text-sand-100">
+      {/* Top Navigation */}
       <Header
         currentTab={currentTab}
         onTabChange={setCurrentTab}
@@ -133,33 +134,36 @@ export default function Home() {
           }
         }}
         urgentAlertsCount={alerts.length}
-        onOpenCsvImport={() => setIsCsvImportOpen(true)}
         onLock={handleLock}
       />
 
       {/* Main View Area */}
       <main className="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-8">
         {isLoading ? (
-          <div className="min-h-[50vh] flex flex-col items-center justify-center gap-3 text-slate-400">
-            <Loader2 className="w-8 h-8 animate-spin text-blue-500" />
-            <p className="text-sm font-medium">Loading Co-Living Operations Command...</p>
+          <div className="min-h-[50vh] flex flex-col items-center justify-center gap-3 text-warmstone-400">
+            <Loader2 className="w-8 h-8 animate-spin text-amber-500" />
+            <p className="text-sm font-serif">Loading Bohemian Oasis Lodge Command...</p>
           </div>
         ) : currentTab === "PROPERTIES" ? (
           <PropertiesView
             properties={properties}
             alerts={alerts}
+            activeRole={activeRole}
             onSelectProperty={(prop) => setSelectedProperty(prop)}
             onOpenAssignPayment={handleOpenAssignPaymentFromAlert}
             onOpenMaintenanceModal={(propId) => setCurrentTab("MAINTENANCE")}
+            onOpenCsvImport={() => setIsCsvImportOpen(true)}
             onRefresh={fetchAllData}
           />
-        ) : currentTab === "PIPELINE" ? (
+        ) : currentTab === "PIPELINE" && activeRole === "MANAGER" ? (
           <PipelineView
             leads={leads}
             onOpenDossier={(lead) => setSelectedLeadForDossier(lead)}
             onRefresh={fetchAllData}
           />
-        ) : currentTab === "LEDGER" ? (
+        ) : currentTab === "REMINDERS" && activeRole === "OWNER" ? (
+          <MgmtRemindersView />
+        ) : currentTab === "LEDGER" && activeRole === "OWNER" ? (
           <LedgerView
             transactions={transactions}
             tenants={tenants}
@@ -170,6 +174,7 @@ export default function Home() {
           <MaintenanceView
             tickets={tickets}
             properties={properties}
+            activeRole={activeRole}
             onRefresh={fetchAllData}
           />
         )}
@@ -180,6 +185,7 @@ export default function Home() {
         isOpen={!!selectedProperty}
         onClose={() => setSelectedProperty(null)}
         property={selectedProperty}
+        activeRole={activeRole}
         onRefresh={fetchAllData}
         onOpenMaintenanceModal={() => {
           setSelectedProperty(null);
@@ -208,7 +214,7 @@ export default function Home() {
         onSuccess={fetchAllData}
       />
 
-      {/* Bulk CSV Importer Modal */}
+      {/* Bulk CSV Importer Modal (Triggered from Owner Dashboard) */}
       <CsvImportModal
         isOpen={isCsvImportOpen}
         onClose={() => setIsCsvImportOpen(false)}

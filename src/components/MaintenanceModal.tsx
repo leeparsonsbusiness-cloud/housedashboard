@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { Wrench, X, AlertTriangle, DollarSign, Upload, Building, Check } from "lucide-react";
+import { Wrench, X, AlertTriangle, Building, Check, Send } from "lucide-react";
 import { toast } from "sonner";
 
 interface MaintenanceModalProps {
@@ -9,7 +9,7 @@ interface MaintenanceModalProps {
   onClose: () => void;
   ticket?: any | null;
   properties: any[];
-  rooms: any[];
+  activeRole: "OWNER" | "MANAGER";
   onSuccess: () => void;
 }
 
@@ -18,99 +18,88 @@ export const MaintenanceModal: React.FC<MaintenanceModalProps> = ({
   onClose,
   ticket,
   properties,
-  rooms,
+  activeRole,
   onSuccess,
 }) => {
   const [propertyId, setPropertyId] = useState("");
-  const [roomId, setRoomId] = useState("");
+  const [roomNumber, setRoomNumber] = useState("Room 1");
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [urgency, setUrgency] = useState("P3_ROUTINE");
-  const [vendorAssigned, setVendorAssigned] = useState("");
-  const [costEstimate, setCostEstimate] = useState("");
-  const [actualCost, setActualCost] = useState("");
-  const [managerNotes, setManagerNotes] = useState("");
+  const [category, setCategory] = useState("GENERAL");
   const [status, setStatus] = useState("OPEN");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
     if (ticket) {
       setPropertyId(ticket.propertyId || "");
-      setRoomId(ticket.roomId || "");
+      setRoomNumber(ticket.roomNumber || "Room 1");
       setTitle(ticket.title || "");
       setDescription(ticket.description || "");
       setUrgency(ticket.urgency || "P3_ROUTINE");
-      setVendorAssigned(ticket.vendorAssigned || "");
-      setCostEstimate(ticket.costEstimate ? String(ticket.costEstimate) : "");
-      setActualCost(ticket.actualCost ? String(ticket.actualCost) : "");
-      setManagerNotes(ticket.managerNotes || "");
+      setCategory(ticket.category || "GENERAL");
       setStatus(ticket.status || "OPEN");
     } else {
       if (properties.length > 0) setPropertyId(properties[0].id);
-      setRoomId("");
+      setRoomNumber("Room 1");
       setTitle("");
       setDescription("");
       setUrgency("P3_ROUTINE");
-      setVendorAssigned("Handyman Lee");
-      setCostEstimate("");
-      setActualCost("");
-      setManagerNotes("");
+      setCategory("GENERAL");
       setStatus("OPEN");
     }
   }, [ticket, properties, isOpen]);
 
   if (!isOpen) return null;
 
-  const filteredRooms = rooms.filter((r) => !propertyId || r.propertyId === propertyId);
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title || !description || !propertyId) {
-      toast.error("Please fill in all required work order fields.");
+      toast.error("Please fill in property, title, and issue description.");
       return;
     }
 
     setIsSubmitting(true);
     try {
       if (ticket?.id) {
-        // Update existing
+        // Owner status update
         const res = await fetch("/api/maintenance", {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             id: ticket.id,
             status,
-            vendorAssigned: vendorAssigned || undefined,
-            costEstimate: costEstimate ? parseFloat(costEstimate) : undefined,
-            actualCost: actualCost ? parseFloat(actualCost) : undefined,
-            managerNotes: managerNotes || undefined,
           }),
         });
         if (res.ok) {
-          toast.success("Maintenance work order updated successfully.");
+          toast.success("Work order status updated.");
           onSuccess();
           onClose();
         } else {
           toast.error("Failed to update work order.");
         }
       } else {
-        // Create new
+        // New Work order creation
         const res = await fetch("/api/maintenance", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             propertyId,
-            roomId: roomId || undefined,
+            roomNumber,
             title,
             description,
+            category,
             urgency,
-            vendorAssigned: vendorAssigned || undefined,
-            costEstimate: costEstimate ? parseFloat(costEstimate) : undefined,
-            reportedBy: "Manager (Lee)",
+            submittedBy: activeRole === "MANAGER" ? "MANAGER" : "OWNER",
           }),
         });
+
         if (res.ok) {
-          toast.success("New maintenance work order logged.");
+          if (activeRole === "MANAGER") {
+            toast.success("✅ Work order submitted! An immediate email notification has been dispatched to the Property Owner.");
+          } else {
+            toast.success("Work order logged successfully.");
+          }
           onSuccess();
           onClose();
         } else {
@@ -125,73 +114,79 @@ export const MaintenanceModal: React.FC<MaintenanceModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
-      <div className="bg-slate-900 border border-slate-700 rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-5 relative animate-in fade-in zoom-in-95 duration-200">
-        <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 bg-amber-500/20 text-amber-400 rounded-xl border border-amber-500/30">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-in fade-in">
+      <div className="bg-warmstone-900 border border-warmstone-700 rounded-3xl max-w-lg w-full p-6 sm:p-7 shadow-2xl space-y-5 relative">
+        <div className="flex items-start justify-between border-b border-warmstone-800 pb-3.5">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-2xl bg-amber-950/60 text-amber-400 border border-amber-600/40 flex items-center justify-center">
               <Wrench className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-lg font-bold text-white tracking-tight">
-                {ticket ? "Update Maintenance Work Order" : "Log Maintenance Work Order"}
+              <h2 className="text-lg font-serif font-bold text-sand-100">
+                {ticket
+                  ? activeRole === "OWNER"
+                    ? "Manage Work Order"
+                    : "Work Order Details"
+                  : activeRole === "MANAGER"
+                  ? "Submit Work Order to Owner"
+                  : "Log Maintenance Work Order"}
               </h2>
-              <p className="text-xs text-slate-400">
-                P1-P3 priority dispatch, vendor assignment & expense tracking
+              <p className="text-xs text-warmstone-400 mt-0.5">
+                {activeRole === "MANAGER"
+                  ? "Dispatches an instant email notification directly to the Property Owner."
+                  : "Review, assign status, or mark completed."}
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 text-slate-400 hover:text-white rounded-xl hover:bg-slate-800 transition-all"
+            className="p-1.5 text-warmstone-400 hover:text-sand-100 rounded-xl hover:bg-warmstone-800 transition-all"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4 text-xs">
-          {/* Priority / Urgency Picker */}
+        <form onSubmit={handleSubmit} className="space-y-4 text-xs font-sans">
+          {/* Urgency Picker */}
           <div>
-            <label className="block font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
-              Priority Urgency Tag
+            <label className="block font-semibold uppercase tracking-wider text-warmstone-400 mb-1.5">
+              Priority Urgency
             </label>
             <div className="grid grid-cols-3 gap-2">
               {[
-                { id: "P1_EMERGENCY", label: "🔴 P1 Emergency", desc: "Flood / Heat loss" },
-                { id: "P2_URGENT", label: "🟡 P2 Urgent", desc: "Lock / Appliance" },
-                { id: "P3_ROUTINE", label: "🔵 P3 Routine", desc: "Cosmetic / Filter" },
+                { id: "P1_URGENT", label: "🔴 P1 Urgent", desc: "Leak / Heat / Lock" },
+                { id: "P2_MEDIUM", label: "🟡 P2 Medium", desc: "Appliance / Fixture" },
+                { id: "P3_ROUTINE", label: "🟢 P3 Routine", desc: "Minor Cosmetic" },
               ].map((p) => (
                 <button
                   type="button"
                   key={p.id}
+                  disabled={!!ticket && activeRole !== "OWNER"}
                   onClick={() => setUrgency(p.id)}
                   className={`p-2.5 rounded-xl border text-left transition-all ${
                     urgency === p.id
-                      ? p.id === "P1_EMERGENCY"
-                        ? "bg-rose-500/20 border-rose-500 text-white font-bold"
-                        : p.id === "P2_URGENT"
-                        ? "bg-amber-500/20 border-amber-500 text-white font-bold"
-                        : "bg-sky-500/20 border-sky-500 text-white font-bold"
-                      : "bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200"
+                      ? "border-amber-600 bg-amber-950/50 text-sand-100 ring-1 ring-amber-600"
+                      : "border-warmstone-800 bg-warmstone-950 text-warmstone-400 hover:text-sand-200"
                   }`}
                 >
-                  <div className="text-xs">{p.label}</div>
-                  <div className="text-[10px] text-slate-400 mt-0.5">{p.desc}</div>
+                  <div className="font-bold text-xs">{p.label}</div>
+                  <div className="text-[10px] text-warmstone-500 mt-0.5">{p.desc}</div>
                 </button>
               ))}
             </div>
           </div>
 
-          {/* Property and Room */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {/* Property & Room Pickers */}
+          <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block font-semibold uppercase tracking-wider text-slate-400 mb-1">
-                Property
+              <label className="block font-semibold uppercase tracking-wider text-warmstone-400 mb-1">
+                Property Lodge
               </label>
               <select
+                disabled={!!ticket && activeRole !== "OWNER"}
                 value={propertyId}
                 onChange={(e) => setPropertyId(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200 focus:outline-none"
+                className="w-full px-3 py-2 bg-warmstone-950 border border-warmstone-700 text-sand-100 rounded-xl text-xs focus:outline-none focus:border-amber-600"
               >
                 {properties.map((p) => (
                   <option key={p.id} value={p.id}>
@@ -202,133 +197,112 @@ export const MaintenanceModal: React.FC<MaintenanceModalProps> = ({
             </div>
 
             <div>
-              <label className="block font-semibold uppercase tracking-wider text-slate-400 mb-1">
-                Room (Optional)
+              <label className="block font-semibold uppercase tracking-wider text-warmstone-400 mb-1">
+                Target Room Box
               </label>
               <select
-                value={roomId}
-                onChange={(e) => setRoomId(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200 focus:outline-none"
+                disabled={!!ticket && activeRole !== "OWNER"}
+                value={roomNumber}
+                onChange={(e) => setRoomNumber(e.target.value)}
+                className="w-full px-3 py-2 bg-warmstone-950 border border-warmstone-700 text-sand-100 rounded-xl text-xs focus:outline-none focus:border-amber-600"
               >
-                <option value="">Common Area / General</option>
-                {filteredRooms.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    Room {r.roomNumber} ({r.roomType})
-                  </option>
-                ))}
+                <option value="Common Areas">Common Areas / Kitchen</option>
+                <option value="Room 1">Room 1</option>
+                <option value="Room 2">Room 2</option>
+                <option value="Room 3">Room 3</option>
+                <option value="Room 4">Room 4</option>
+                <option value="Room 5">Room 5</option>
+                <option value="Room 6">Room 6</option>
               </select>
             </div>
           </div>
 
           {/* Title */}
           <div>
-            <label className="block font-semibold uppercase tracking-wider text-slate-400 mb-1">
-              Issue Title
+            <label className="block font-semibold uppercase tracking-wider text-warmstone-400 mb-1">
+              Issue Title *
             </label>
             <input
               type="text"
               required
+              disabled={!!ticket && activeRole !== "OWNER"}
+              placeholder="e.g. Zone 2 AC Fan Stalled"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g. Water leak under 2nd floor sink"
-              className="w-full px-3.5 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200 focus:outline-none focus:border-amber-500"
+              className="w-full px-3.5 py-2.5 bg-warmstone-950 border border-warmstone-700 rounded-xl text-sand-100 focus:outline-none focus:border-amber-600 text-xs"
             />
           </div>
 
           {/* Description */}
           <div>
-            <label className="block font-semibold uppercase tracking-wider text-slate-400 mb-1">
-              Description & Details
+            <label className="block font-semibold uppercase tracking-wider text-warmstone-400 mb-1">
+              Description & Details *
             </label>
             <textarea
-              required
               rows={3}
+              required
+              disabled={!!ticket && activeRole !== "OWNER"}
+              placeholder="Describe what is occurring, tenant report notes, or technician access details..."
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="Provide exact symptoms, location, and safety notes..."
-              className="w-full px-3.5 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200 focus:outline-none focus:border-amber-500"
+              className="w-full p-3 bg-warmstone-950 border border-warmstone-700 rounded-xl text-sand-100 focus:outline-none focus:border-amber-600 text-xs"
             />
           </div>
 
-          {/* Vendor Assignment & Expense Tracking */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
-              <label className="block font-semibold uppercase tracking-wider text-slate-400 mb-1">
-                Assigned Vendor
-              </label>
-              <input
-                type="text"
-                value={vendorAssigned}
-                onChange={(e) => setVendorAssigned(e.target.value)}
-                placeholder="e.g. Apex Plumbing"
-                className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200 focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label className="block font-semibold uppercase tracking-wider text-slate-400 mb-1">
-                Estimated Cost ($)
-              </label>
-              <input
-                type="number"
-                step="any"
-                value={costEstimate}
-                onChange={(e) => setCostEstimate(e.target.value)}
-                placeholder="350.00"
-                className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200 focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label className="block font-semibold uppercase tracking-wider text-slate-400 mb-1">
-                Actual Invoiced ($)
-              </label>
-              <input
-                type="number"
-                step="any"
-                value={actualCost}
-                onChange={(e) => setActualCost(e.target.value)}
-                placeholder="320.00"
-                className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200 focus:outline-none"
-              />
-            </div>
-          </div>
-
-          {/* Status if editing */}
-          {ticket && (
-            <div>
-              <label className="block font-semibold uppercase tracking-wider text-slate-400 mb-1">
-                Ticket Status
+          {/* Owner Status Control (When Editing Existing Ticket) */}
+          {ticket && activeRole === "OWNER" && (
+            <div className="p-3.5 bg-warmstone-950 rounded-2xl border border-warmstone-800 space-y-2">
+              <label className="block font-semibold uppercase tracking-wider text-amber-400 text-[11px]">
+                Owner Work Order Status Control
               </label>
               <select
                 value={status}
                 onChange={(e) => setStatus(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200 focus:outline-none"
+                className="w-full px-3 py-2 bg-warmstone-900 border border-warmstone-700 text-sand-100 rounded-xl text-xs focus:outline-none focus:border-amber-600"
               >
-                <option value="OPEN">Open (Pending Vendor)</option>
-                <option value="IN_PROGRESS">In Progress</option>
-                <option value="WAITING_PARTS">Waiting on Parts</option>
+                <option value="OPEN">Open / In Review</option>
+                <option value="IN_PROGRESS">In Progress (Technician Dispatched)</option>
                 <option value="RESOLVED">Resolved / Completed</option>
               </select>
             </div>
           )}
 
-          {/* Buttons */}
-          <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-800">
+          {ticket && activeRole === "MANAGER" && (
+            <div className="p-3.5 bg-warmstone-950 rounded-2xl border border-warmstone-800">
+              <span className="text-warmstone-400 text-xs">Current Status on Owner's Dashboard:</span>
+              <div className="font-bold text-amber-400 mt-0.5">
+                {ticket.status === "RESOLVED" ? "🟢 Completed / Resolved" : "🟡 Submitted / In Review"}
+              </div>
+            </div>
+          )}
+
+          <div className="border-t border-warmstone-800 pt-4 flex items-center justify-between">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl font-semibold transition-all"
+              className="px-4 py-2 bg-warmstone-800 text-warmstone-300 rounded-xl text-xs font-semibold"
             >
               Cancel
             </button>
-            <button
-              type="submit"
-              disabled={isSubmitting}
-              className="px-5 py-2 bg-amber-600 hover:bg-amber-500 text-white font-bold rounded-xl shadow-lg shadow-amber-900/30 transition-all disabled:opacity-50"
-            >
-              {isSubmitting ? "Saving..." : ticket ? "Update Work Order" : "Create Work Order"}
-            </button>
+
+            {(!ticket || activeRole === "OWNER") && (
+              <button
+                type="submit"
+                disabled={isSubmitting}
+                className="px-5 py-2.5 bg-gradient-to-r from-amber-700 to-amber-800 hover:from-amber-600 hover:to-amber-700 text-sand-50 font-bold rounded-xl text-xs shadow-lg shadow-amber-950/60 flex items-center gap-2 border border-amber-600/40 disabled:opacity-50"
+              >
+                <Send className="w-3.5 h-3.5 text-amber-200" />
+                <span>
+                  {isSubmitting
+                    ? "Processing..."
+                    : ticket
+                    ? "Update Order Status"
+                    : activeRole === "MANAGER"
+                    ? "Submit & Email Owner"
+                    : "Save Work Order"}
+                </span>
+              </button>
+            )}
           </div>
         </form>
       </div>

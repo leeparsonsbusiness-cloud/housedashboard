@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import {
-  Building2,
+  Home,
   AlertTriangle,
   Wrench,
   DollarSign,
@@ -13,6 +13,8 @@ import {
   ShieldAlert,
   Clock,
   Sparkles,
+  FileSpreadsheet,
+  Upload,
 } from "lucide-react";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { toast } from "sonner";
@@ -20,18 +22,22 @@ import { toast } from "sonner";
 interface PropertiesViewProps {
   properties: any[];
   alerts: any[];
+  activeRole: "OWNER" | "MANAGER";
   onSelectProperty: (property: any) => void;
   onOpenAssignPayment: (alert: any) => void;
   onOpenMaintenanceModal: (propertyId?: string) => void;
+  onOpenCsvImport: () => void;
   onRefresh: () => void;
 }
 
 export const PropertiesView: React.FC<PropertiesViewProps> = ({
   properties,
   alerts,
+  activeRole,
   onSelectProperty,
   onOpenAssignPayment,
   onOpenMaintenanceModal,
+  onOpenCsvImport,
   onRefresh,
 }) => {
   const dismissAlert = async (alertId: string) => {
@@ -51,20 +57,47 @@ export const PropertiesView: React.FC<PropertiesViewProps> = ({
   };
 
   return (
-    <div className="space-y-8">
-      {/* 2-Property Visual Grid (Top Section) */}
+    <div className="space-y-8 animate-in fade-in">
+      {/* Owner-Only Bulk Importer Strip */}
+      {activeRole === "OWNER" && (
+        <div className="bg-warmstone-900 border border-warmstone-800 rounded-3xl p-5 shadow-lg flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5">
+            <div className="w-11 h-11 rounded-2xl bg-amber-950/60 text-amber-400 border border-amber-600/40 flex items-center justify-center shrink-0">
+              <FileSpreadsheet className="w-6 h-6" />
+            </div>
+            <div>
+              <h3 className="text-sm font-serif font-bold text-sand-100">
+                Bulk Spreadsheet Roster & Tenant Importer
+              </h3>
+              <p className="text-xs text-warmstone-400 mt-0.5">
+                Upload your property spreadsheets to automatically insert and sort tenants, room numbers, rents, and move-in dates across the entire command center.
+              </p>
+            </div>
+          </div>
+
+          <button
+            onClick={onOpenCsvImport}
+            className="px-4 py-2.5 bg-gradient-to-r from-amber-700 to-amber-800 hover:from-amber-600 hover:to-amber-700 text-sand-50 border border-amber-600/50 rounded-2xl text-xs font-bold flex items-center gap-2 shrink-0 transition-all shadow-md"
+          >
+            <Upload className="w-4 h-4 text-amber-200" />
+            <span>Upload Spreadsheet / CSV</span>
+          </button>
+        </div>
+      )}
+
+      {/* 2-Property Visual Grid */}
       <div>
         <div className="flex items-center justify-between mb-4">
           <div>
-            <h1 className="text-xl sm:text-2xl font-black text-white tracking-tight flex items-center gap-2">
-              <Building2 className="w-6 h-6 text-blue-400" />
-              <span>Co-Living Properties Portfolio</span>
+            <h1 className="text-xl sm:text-2xl font-serif font-bold text-sand-100 tracking-tight flex items-center gap-2">
+              <Home className="w-6 h-6 text-amber-500" />
+              <span>Bohemian Oasis Properties Portfolio</span>
             </h1>
-            <p className="text-xs text-slate-400 mt-0.5">
-              Select a property card below to inspect its live room matrix, tenants, and work orders.
+            <p className="text-xs text-warmstone-400 mt-0.5">
+              Select a property lodge below to inspect its 6 room boxes, current occupants, and maintenance orders.
             </p>
           </div>
-          <span className="text-xs text-slate-400 hidden sm:block">
+          <span className="text-xs text-warmstone-400 hidden sm:block font-serif italic">
             All-Inclusive Utilities • Month-to-Month Model
           </span>
         </div>
@@ -72,12 +105,12 @@ export const PropertiesView: React.FC<PropertiesViewProps> = ({
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {properties.map((property) => {
             const stats = property.stats || {
-              totalRooms: property.totalRooms,
-              occupiedCount: 20,
-              vacantCount: 1,
+              totalRooms: 6,
+              occupiedCount: 5,
+              vacantCount: 0,
               noticeGivenCount: 1,
-              occupancyRate: 95,
-              totalPotentialRent: 22000,
+              occupancyRate: 100,
+              totalPotentialRent: 6500,
             };
 
             const isHighOccupancy = stats.occupancyRate >= 90;
@@ -86,61 +119,61 @@ export const PropertiesView: React.FC<PropertiesViewProps> = ({
               <div
                 key={property.id}
                 onClick={() => onSelectProperty(property)}
-                className="group cursor-pointer bg-slate-900/90 border border-slate-800 hover:border-blue-500/50 rounded-3xl overflow-hidden shadow-xl hover:shadow-2xl hover:shadow-blue-950/20 transition-all duration-300 flex flex-col justify-between"
+                className="group cursor-pointer bg-warmstone-900 border border-warmstone-800 hover:border-amber-700/60 rounded-3xl overflow-hidden shadow-xl hover:shadow-2xl transition-all duration-300 flex flex-col justify-between"
               >
                 <div>
                   {/* Property Image & Badges */}
-                  <div className="relative h-60 w-full overflow-hidden bg-slate-950">
+                  <div className="relative h-64 w-full overflow-hidden bg-warmstone-950">
                     <img
                       src={property.imageUrl}
                       alt={property.name}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
                     />
-                    <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/30 to-transparent" />
+                    <div className="absolute inset-0 bg-gradient-to-t from-warmstone-950 via-warmstone-950/30 to-transparent" />
 
                     <div className="absolute top-4 left-4 flex items-center gap-2">
-                      <span className="px-3 py-1 rounded-full bg-blue-600/90 backdrop-blur-md text-white text-xs font-bold shadow-md">
-                        {property.totalRooms} Rooms Total
+                      <span className="px-3 py-1 rounded-full bg-warmstone-950/80 backdrop-blur-md text-sand-100 text-xs font-bold shadow-md border border-warmstone-750">
+                        6 Rooms Total
                       </span>
                       <span
                         className={`px-3 py-1 rounded-full text-xs font-bold backdrop-blur-md shadow-md ${
                           isHighOccupancy
-                            ? "bg-emerald-600/90 text-white"
-                            : "bg-amber-600/90 text-white"
+                            ? "bg-oasis-800/90 text-sand-50 border border-oasis-600/40"
+                            : "bg-amber-800/90 text-sand-50 border border-amber-600/40"
                         }`}
                       >
-                        {stats.occupancyRate}% Occupied
+                        {stats.occupancyRate}% Occupancy
                       </span>
                     </div>
 
-                    <div className="absolute bottom-4 left-4 right-4">
-                      <h2 className="text-2xl font-extrabold text-white tracking-tight drop-shadow-md">
+                    <div className="absolute bottom-4 left-5 right-5">
+                      <h2 className="text-2xl font-serif font-bold text-sand-50 tracking-wide drop-shadow-md">
                         {property.name}
                       </h2>
-                      <p className="text-xs text-slate-300 font-medium drop-shadow-sm mt-0.5">
+                      <p className="text-xs text-warmstone-300 font-medium drop-shadow-sm mt-0.5 font-sans">
                         {property.address}
                       </p>
                     </div>
                   </div>
 
                   {/* Property Quick Metrics */}
-                  <div className="p-5 grid grid-cols-3 gap-3 border-b border-slate-800/80 bg-slate-900/60 text-xs">
-                    <div className="bg-slate-950/80 p-3 rounded-2xl border border-slate-800 text-center">
-                      <div className="text-slate-400 text-[11px]">Occupied</div>
-                      <div className="text-base font-extrabold text-emerald-400 mt-0.5">
+                  <div className="p-5 grid grid-cols-3 gap-3 border-b border-warmstone-800/80 bg-warmstone-900/90 text-xs font-sans">
+                    <div className="bg-warmstone-950/80 p-3 rounded-2xl border border-warmstone-800 text-center">
+                      <div className="text-warmstone-400 text-[11px]">Occupied</div>
+                      <div className="text-base font-extrabold text-oasis-400 mt-0.5">
                         {stats.occupiedCount} Rooms
                       </div>
                     </div>
 
-                    <div className="bg-slate-950/80 p-3 rounded-2xl border border-slate-800 text-center">
-                      <div className="text-slate-400 text-[11px]">Vacant</div>
-                      <div className="text-base font-extrabold text-rose-400 mt-0.5">
+                    <div className="bg-warmstone-950/80 p-3 rounded-2xl border border-warmstone-800 text-center">
+                      <div className="text-warmstone-400 text-[11px]">Vacant</div>
+                      <div className="text-base font-extrabold text-terracotta-500 mt-0.5">
                         {stats.vacantCount} Rooms
                       </div>
                     </div>
 
-                    <div className="bg-slate-950/80 p-3 rounded-2xl border border-slate-800 text-center">
-                      <div className="text-slate-400 text-[11px]">Notice Given</div>
+                    <div className="bg-warmstone-950/80 p-3 rounded-2xl border border-warmstone-800 text-center">
+                      <div className="text-warmstone-400 text-[11px]">Notice Given</div>
                       <div className="text-base font-extrabold text-amber-400 mt-0.5">
                         {stats.noticeGivenCount} Rooms
                       </div>
@@ -148,17 +181,17 @@ export const PropertiesView: React.FC<PropertiesViewProps> = ({
                   </div>
                 </div>
 
-                {/* Footer Action Strip */}
-                <div className="p-4 bg-slate-950 flex items-center justify-between text-xs">
-                  <div className="text-slate-400">
-                    Monthly Rent Tally:{" "}
-                    <strong className="text-white">
+                {/* Property Footer */}
+                <div className="p-4 px-5 bg-warmstone-950/60 flex items-center justify-between text-xs">
+                  <div className="text-warmstone-400">
+                    Monthly Target:{" "}
+                    <strong className="text-sand-100 font-serif">
                       {formatCurrency(stats.totalPotentialRent)}
                     </strong>
                   </div>
 
-                  <span className="flex items-center gap-1 text-blue-400 group-hover:text-blue-300 font-bold transition-colors">
-                    <span>Inspect Property</span>
+                  <span className="text-amber-500 group-hover:text-amber-400 font-semibold flex items-center gap-1 transition-colors">
+                    <span>Inspect 6 Rooms</span>
                     <ChevronRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
                   </span>
                 </div>
@@ -168,106 +201,78 @@ export const PropertiesView: React.FC<PropertiesViewProps> = ({
         </div>
       </div>
 
-      {/* Urgent Alerts Section (Directly Below the 2 Property Cards) */}
-      <div className="bg-slate-900/80 border border-slate-800 rounded-3xl p-6 shadow-xl space-y-4">
-        <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 bg-rose-500/20 text-rose-400 rounded-xl border border-rose-500/30">
-              <ShieldAlert className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="text-base font-bold text-white tracking-tight flex items-center gap-2">
-                <span>High-Priority Operational Alerts</span>
-                {alerts.length > 0 && (
-                  <span className="px-2 py-0.2 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/40 text-xs font-bold">
-                    {alerts.length} Action Items
-                  </span>
-                )}
-              </h2>
-              <p className="text-xs text-slate-400">
-                P1 Urgent Maintenance reports, unmatched incoming rent payments, and upcoming move-out notices
-              </p>
-            </div>
-          </div>
+      {/* Urgent Alerts Section (Underneath Property Boxes) */}
+      <div className="space-y-3">
+        <div className="flex items-center justify-between">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-warmstone-400 flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-terracotta-500" />
+            <span>High-Priority Operational Alerts ({alerts.length} Action Items)</span>
+          </h2>
+          <span className="text-xs text-warmstone-500">
+            P1 Urgent Maintenance reports and incoming notices
+          </span>
         </div>
 
-        {/* Alerts Feed */}
         {alerts.length === 0 ? (
-          <div className="py-8 text-center bg-slate-950/40 rounded-2xl border border-slate-800 text-xs text-slate-400">
-            <CheckCircle2 className="w-6 h-6 text-emerald-500 mx-auto mb-1.5" />
-            <span>Zero pending urgent alerts. Portfolio operating smoothly!</span>
+          <div className="p-6 bg-warmstone-900/60 rounded-3xl border border-warmstone-800 flex items-center gap-3 text-xs text-warmstone-400">
+            <CheckCircle2 className="w-5 h-5 text-oasis-500 shrink-0" />
+            <span>All systems running normally across both Bohemian Oasis Lodges. Zero pending critical alerts.</span>
           </div>
         ) : (
-          <div className="space-y-3">
+          <div className="space-y-2.5">
             {alerts.map((alert) => {
               const isMaintenance = alert.type === "MAINTENANCE_P1";
               const isUnmatched = alert.type === "UNMATCHED_PAYMENT";
-              const isNotice = alert.type === "EXPIRING_NOTICE";
 
               return (
                 <div
                   key={alert.id}
-                  className={`p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs transition-all ${
-                    isMaintenance
-                      ? "bg-rose-950/30 border-rose-500/40"
-                      : isUnmatched
-                      ? "bg-amber-950/30 border-amber-500/40"
-                      : "bg-blue-950/30 border-blue-500/40"
-                  }`}
+                  className="p-4 bg-warmstone-900 border border-warmstone-800 hover:border-warmstone-700 rounded-2xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-md"
                 >
                   <div className="flex items-start gap-3">
                     <div
-                      className={`p-2 rounded-xl shrink-0 mt-0.5 ${
+                      className={`p-2 rounded-xl mt-0.5 ${
                         isMaintenance
-                          ? "bg-rose-500/20 text-rose-400"
-                          : isUnmatched
-                          ? "bg-amber-500/20 text-amber-400"
-                          : "bg-blue-500/20 text-blue-400"
+                          ? "bg-terracotta-700/20 text-terracotta-500 border border-terracotta-700/30"
+                          : "bg-amber-950/40 text-amber-400 border border-amber-600/30"
                       }`}
                     >
                       {isMaintenance ? (
                         <Wrench className="w-4 h-4" />
-                      ) : isUnmatched ? (
-                        <DollarSign className="w-4 h-4" />
                       ) : (
-                        <Clock className="w-4 h-4" />
+                        <AlertTriangle className="w-4 h-4" />
                       )}
                     </div>
-
                     <div>
-                      <div className="font-bold text-white text-sm tracking-tight flex items-center gap-2">
-                        <span>{alert.title}</span>
-                      </div>
-                      <p className="text-slate-300 mt-0.5 leading-relaxed">{alert.message}</p>
-                      <div className="text-[10px] text-slate-500 mt-1">
-                        Logged: {formatDate(alert.createdAt)}
-                      </div>
+                      <h3 className="font-serif font-bold text-sand-100 text-xs sm:text-sm">
+                        {alert.title}
+                      </h3>
+                      <p className="text-xs text-warmstone-400 mt-0.5">{alert.message}</p>
                     </div>
                   </div>
 
-                  {/* Alert Action Buttons */}
-                  <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
-                    {isUnmatched && (
-                      <button
-                        onClick={() => onOpenAssignPayment(alert)}
-                        className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl text-xs shadow-md shadow-emerald-950/30 transition-all"
-                      >
-                        Assign to Room
-                      </button>
-                    )}
-
+                  <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
                     {isMaintenance && (
                       <button
                         onClick={() => onOpenMaintenanceModal(alert.propertyId)}
-                        className="px-3.5 py-1.5 bg-rose-600 hover:bg-rose-500 text-white font-bold rounded-xl text-xs shadow-md shadow-rose-950/30 transition-all"
+                        className="px-3 py-1.5 bg-warmstone-800 hover:bg-warmstone-700 text-sand-200 rounded-xl text-xs font-semibold transition-all border border-warmstone-700"
                       >
                         View Work Order
                       </button>
                     )}
 
+                    {isUnmatched && activeRole === "OWNER" && (
+                      <button
+                        onClick={() => onOpenAssignPayment(alert)}
+                        className="px-3 py-1.5 bg-amber-700 hover:bg-amber-600 text-sand-50 rounded-xl text-xs font-bold transition-all"
+                      >
+                        Assign Room
+                      </button>
+                    )}
+
                     <button
                       onClick={() => dismissAlert(alert.id)}
-                      className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-semibold transition-all"
+                      className="px-2.5 py-1.5 text-warmstone-500 hover:text-warmstone-300 rounded-xl text-xs"
                     >
                       Dismiss
                     </button>

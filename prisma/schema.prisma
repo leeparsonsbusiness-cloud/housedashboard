@@ -99,6 +99,7 @@ model MaintenanceTicket {
   category    String    @default("GENERAL") // PLUMBING, ELECTRICAL, APPLIANCE, GENERAL
   urgency     String    @default("P3_ROUTINE") // P1_URGENT, P2_MEDIUM, P3_ROUTINE
   status      String    @default("OPEN") // OPEN, IN_PROGRESS, RESOLVED
+  submittedBy String    @default("MANAGER") // MANAGER, OWNER
   createdAt   DateTime  @default(now())
 }
 
@@ -111,5 +112,17 @@ model UrgentAlert {
   type        String    // MAINTENANCE_P1, UNMATCHED_PAYMENT, EXPIRING_NOTICE
   referenceId String?
   isDismissed Boolean   @default(false)
+  createdAt   DateTime  @default(now())
+}
+
+model MgmtReminder {
+  id          String    @id @default(cuid())
+  title       String
+  description String?
+  frequency   String    @default("WEEKLY") // WEEKLY, BIWEEKLY, MONTHLY
+  dayOfWeek   String    @default("MONDAY") // MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY
+  targetEmail String    @default("leeparsonsbusiness@gmail.com")
+  isActive    Boolean   @default(true)
+  lastSentAt  DateTime?
   createdAt   DateTime  @default(now())
 }

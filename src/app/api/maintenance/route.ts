@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { sendWorkOrderEmailToOwner } from "@/lib/email";
 
 export const dynamic = "force-dynamic";
 
@@ -23,7 +24,15 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const { propertyId, roomNumber, title, description, category = "GENERAL", urgency = "P3_ROUTINE" } = body;
+    const {
+      propertyId,
+      roomNumber,
+      title,
+      description,
+      category = "GENERAL",
+      urgency = "P3_ROUTINE",
+      submittedBy = "MANAGER",
+    } = body;
 
     if (!propertyId || !title || !description) {
       return NextResponse.json({ error: "Property, title, and description are required." }, { status: 400 });
@@ -38,22 +47,26 @@ export async function POST(req: NextRequest) {
         category,
         urgency,
         status: "OPEN",
+        submittedBy,
       },
       include: { property: true },
     });
 
-    // If P1 Urgent, also trigger an UrgentAlert
+    // If P1 Urgent, trigger an UrgentAlert
     if (urgency === "P1_URGENT") {
       await prisma.urgentAlert.create({
         data: {
           propertyId,
           title: `P1 Urgent Maintenance: ${title}`,
-          message: `Reported at ${ticket.property.name}: ${description}`,
+          message: `Reported at ${ticket.property.name} (${ticket.roomNumber || 'Common Areas'}): ${description}`,
           type: "MAINTENANCE_P1",
           referenceId: ticket.id,
         },
       });
     }
+
+    // Automatically send email notification to the Owner
+    await sendWorkOrderEmailToOwner(ticket, ticket.property.name);
 
     return NextResponse.json({ success: true, ticket }, { status: 201 });
   } catch (error: any) {
