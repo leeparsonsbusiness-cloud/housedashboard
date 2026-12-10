@@ -245,7 +245,9 @@ export const PipelineView: React.FC<PipelineViewProps> = ({
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [source, setSource] = useState("SPAREROOM");
-  const [propertyInterest, setPropertyInterest] = useState(PROPERTY_NAMES[0] || "VICTORY Valley Lodge");
+  const [propertyInterest, setPropertyInterest] = useState<string>(
+    PROPERTY_NAMES[0] || "VICTORY Valley Lodge"
+  );
   const [message, setMessage] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isResetting, setIsResetting] = useState(false);
