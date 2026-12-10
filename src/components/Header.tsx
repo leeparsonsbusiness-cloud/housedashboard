@@ -9,7 +9,6 @@ import {
   Lock,
   CalendarCheck2,
   Globe,
-  Gamepad2,
   Menu,
   X,
 } from "lucide-react";
@@ -24,8 +23,6 @@ interface HeaderProps {
   onRoleChange: (role: "OWNER" | "MANAGER") => void;
   urgentAlertsCount: number;
   onLock: () => void;
-  arcadeMode?: boolean;
-  onArcadeModeChange?: (enabled: boolean) => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -36,8 +33,6 @@ export const Header: React.FC<HeaderProps> = ({
   onRoleChange,
   urgentAlertsCount,
   onLock,
-  arcadeMode = false,
-  onArcadeModeChange,
 }) => {
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -80,14 +75,14 @@ export const Header: React.FC<HeaderProps> = ({
   return (
     <header className="sticky top-0 z-40 w-full border-b border-[var(--bo-border)] bg-[var(--bo-header-bg)] backdrop-blur-md safe-area-top">
       <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
-        {/* Top row: brand + controls */}
         <div className="flex items-center justify-between h-14 sm:h-16 gap-2 min-w-0">
           <div
             onClick={() => go("PROPERTIES")}
             className="flex items-center gap-2 sm:gap-3 cursor-pointer select-none min-w-0 shrink"
           >
-            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-2xl bg-gradient-to-tr from-[var(--bo-accent-from)] to-[var(--bo-accent-to)] flex items-center justify-center text-[var(--bo-text)] shadow-md border border-[var(--bo-accent-border)] shrink-0">
-              <Home className="w-4 h-4 sm:w-5 sm:h-5" />
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-2xl bg-gradient-to-tr from-[var(--bo-accent-from)] to-[var(--bo-accent-to)] flex items-center justify-center text-[var(--bo-text)] shadow-md border border-[var(--bo-accent-border)] shrink-0 overflow-hidden">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/icon.png" alt="" className="w-full h-full object-cover" />
             </div>
             <div className="min-w-0">
               <span className="font-[family-name:var(--bo-display-font)] font-bold text-sm sm:text-base tracking-wide text-[var(--bo-text)] block truncate">
@@ -99,7 +94,6 @@ export const Header: React.FC<HeaderProps> = ({
             </div>
           </div>
 
-          {/* Desktop nav (lg+) */}
           <nav className="hidden lg:flex items-center p-1 bg-[var(--bo-nav-bg)] border border-[var(--bo-border)] rounded-2xl max-w-[52%] overflow-x-auto touch-scroll">
             {navBtn("PROPERTIES", "Properties", <Home className="w-3.5 h-3.5" />)}
             {navBtn(
@@ -124,7 +118,6 @@ export const Header: React.FC<HeaderProps> = ({
           </nav>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            {/* Role switcher */}
             <div className="flex items-center p-0.5 sm:p-1 bg-[var(--bo-nav-bg)] border border-[var(--bo-border)] rounded-2xl">
               <button
                 onClick={() => onRoleChange("OWNER")}
@@ -166,34 +159,6 @@ export const Header: React.FC<HeaderProps> = ({
               </button>
             </div>
 
-            {activeRole === "MANAGER" && onArcadeModeChange && (
-              <button
-                type="button"
-                role="switch"
-                aria-checked={arcadeMode}
-                onClick={() => onArcadeModeChange(!arcadeMode)}
-                className="flex items-center gap-1.5 px-2 sm:px-3 py-1.5 bg-[var(--bo-nav-bg)] border border-[var(--bo-border)] rounded-2xl"
-                title="Arcade Mode"
-              >
-                <Gamepad2
-                  className={`w-3.5 h-3.5 ${arcadeMode ? "text-[var(--bo-accent)]" : "text-[var(--bo-muted)]"}`}
-                />
-                <span
-                  className={`relative w-8 h-4.5 sm:w-9 sm:h-5 rounded-full transition-colors border inline-block ${
-                    arcadeMode
-                      ? "bg-[var(--bo-accent)] border-[var(--bo-accent-border)]"
-                      : "bg-warmstone-800 border-warmstone-700"
-                  }`}
-                >
-                  <span
-                    className={`absolute top-0.5 left-0.5 w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full bg-sand-100 shadow transition-transform ${
-                      arcadeMode ? "translate-x-3.5 sm:translate-x-4" : "translate-x-0"
-                    }`}
-                  />
-                </span>
-              </button>
-            )}
-
             <button
               onClick={onLock}
               className="p-2 bg-[var(--bo-nav-bg)] hover:opacity-90 border border-[var(--bo-border)] text-[var(--bo-muted)] hover:text-[var(--bo-text)] rounded-2xl transition-all"
@@ -212,7 +177,6 @@ export const Header: React.FC<HeaderProps> = ({
               <span className="hidden md:inline">Website</span>
             </a>
 
-            {/* Mobile menu toggle */}
             <button
               type="button"
               className="lg:hidden p-2 bg-[var(--bo-nav-bg)] border border-[var(--bo-border)] text-[var(--bo-muted)] hover:text-[var(--bo-text)] rounded-2xl"
@@ -224,7 +188,6 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         </div>
 
-        {/* Tablet / mid: horizontal scroll nav strip */}
         <div className="hidden sm:block lg:hidden pb-2.5 -mx-1">
           <nav className="flex items-center gap-1 p-1 bg-[var(--bo-nav-bg)] border border-[var(--bo-border)] rounded-2xl overflow-x-auto touch-scroll">
             {navBtn("PROPERTIES", "Properties", <Home className="w-3.5 h-3.5" />)}
@@ -251,7 +214,6 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
       </div>
 
-      {/* Phone drawer */}
       {mobileOpen && (
         <div className="sm:hidden border-t border-[var(--bo-border)] bg-[var(--bo-header-bg)] px-3 py-3 space-y-1 animate-in fade-in">
           {navBtn("PROPERTIES", "Properties", <Home className="w-4 h-4" />, true, true)}

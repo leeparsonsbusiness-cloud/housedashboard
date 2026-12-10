@@ -8,8 +8,12 @@ const inter = Inter({ subsets: ["latin"] });
 export const metadata: Metadata = {
   title: "Bohemian Oasis Lodge Management",
   description:
-    "Bohemian Oasis multi-property lodge command center — properties, leads pipeline, payment ledger, and maintenance.",
+    "Bohemian Oasis multi-property lodge command center — properties, leads pipeline, and maintenance.",
   applicationName: "Bohemian Oasis",
+  icons: {
+    icon: [{ url: "/icon.png", type: "image/png", sizes: "512x512" }],
+    apple: [{ url: "/apple-icon.png", sizes: "180x180", type: "image/png" }],
+  },
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",

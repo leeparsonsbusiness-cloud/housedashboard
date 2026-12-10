@@ -56,7 +56,7 @@ export async function fetchDashboard(
 
   const missingModules: string[] = [];
   if (data.tenants === undefined) missingModules.push("tenants");
-  if (data.payments === undefined) missingModules.push("payments");
+  // Payments intentionally disabled — never treat as a pending backend module
   if (data.maintenance === undefined) missingModules.push("maintenance");
   if (data.reminders === undefined) missingModules.push("reminders");
 
@@ -64,7 +64,7 @@ export async function fetchDashboard(
     status: data.status || "success",
     leads: asArray(data.leads),
     tenants: asArray(data.tenants),
-    payments: asArray(data.payments),
+    payments: [], // payment tracking disabled
     maintenance: asArray(data.maintenance),
     reminders: asArray(data.reminders),
     staff: asArray(data.staff),

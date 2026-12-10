@@ -64,43 +64,6 @@
     --ring: 32 80% 45%;
   }
 
-  /* 1990s Retro CRT Arcade theme */
-  [data-theme="arcade"] {
-    --bo-bg: #050805;
-    --bo-surface: #0a120a;
-    --bo-header-bg: rgba(5, 8, 5, 0.96);
-    --bo-nav-bg: #0a120a;
-    --bo-nav-active: rgba(34, 197, 94, 0.25);
-    --bo-border: #1a3a1a;
-    --bo-text: #b8ffb8;
-    --bo-muted: #5a8a5a;
-    --bo-accent: #ffbf00;
-    --bo-accent-from: #22c55e;
-    --bo-accent-to: #ca8a04;
-    --bo-accent-border: rgba(34, 197, 94, 0.45);
-    --bo-display-font: "Courier New", Courier, ui-monospace, monospace;
-    --bo-body-font: "Courier New", Courier, ui-monospace, monospace;
-
-    --background: 120 40% 3%;
-    --foreground: 120 100% 85%;
-    --card: 120 30% 6%;
-    --card-foreground: 120 100% 85%;
-    --primary: 45 100% 50%;
-    --primary-foreground: 120 40% 3%;
-    --border: 120 30% 15%;
-    --muted-foreground: 120 25% 45%;
-  }
-
-  [data-theme="arcade"] body,
-  [data-theme="arcade"] .arcade-root {
-    font-family: var(--bo-body-font);
-    letter-spacing: 0.02em;
-    text-shadow: 0 0 2px rgba(34, 197, 94, 0.35);
-  }
-
-  [data-theme="arcade"] .font-serif {
-    font-family: var(--bo-display-font) !important;
-  }
 }
 
 @layer base {
@@ -131,10 +94,6 @@
   background: rgba(150, 150, 150, 0.45);
 }
 
-[data-theme="arcade"] ::-webkit-scrollbar-thumb {
-  background: rgba(34, 197, 94, 0.35);
-}
-
 @keyframes pulse-subtle {
   0%, 100% { opacity: 1; transform: scale(1); }
   50% { opacity: 0.85; transform: scale(1.02); }
@@ -142,31 +101,6 @@
 
 .animate-pulse-subtle {
   animation: pulse-subtle 3s infinite ease-in-out;
-}
-
-/* CRT scanlines overlay (pointer-events-none) */
-.arcade-scanlines {
-  pointer-events: none;
-  position: fixed;
-  inset: 0;
-  z-index: 9999;
-  background: repeating-linear-gradient(
-    0deg,
-    rgba(0, 0, 0, 0.15) 0px,
-    rgba(0, 0, 0, 0.15) 1px,
-    transparent 1px,
-    transparent 3px
-  );
-  mix-blend-mode: multiply;
-  opacity: 0.45;
-}
-
-.arcade-scanlines::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(ellipse at center, transparent 55%, rgba(0, 0, 0, 0.45) 100%);
-  pointer-events: none;
 }
 
 /* iPhone / touch polish */

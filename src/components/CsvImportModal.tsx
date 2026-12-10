@@ -24,7 +24,8 @@ const SAMPLE_CSV = `Property,Room,Resident Name,Phone,Email,Monthly Rent,Move-In
 VICTORY Valley Lodge,Room 1,Marcus Vance,(818) 555-0192,m.vance@mediaworks.la,1150,2025-10-01,Active,Quiet resident,Parents (818) 555-0199
 VICTORY Valley Lodge,Room 2,Elena Rostova,(818) 555-0144,elena.r@animstudio.com,975,2025-11-01,Active,Studio artist,Sibling (818) 555-0111
 WEST's Bohemian USC Mansion,Room 1,Zachary Thorne,(818) 555-1102,zthorne@filmedit.la,1200,2026-01-15,Active,Film editor,Father (818) 555-2233
-WEST's Bohemian USC Mansion,Room 2,Brooke Adams,(818) 555-1144,badams@studiomedia.com,1050,2026-02-01,Active,Coordinator,Emergency (818) 555-4455`;
+WEST's Bohemian USC Mansion,Room 2,Brooke Adams,(818) 555-1144,badams@studiomedia.com,1050,2026-02-01,Active,Coordinator,Emergency (818) 555-4455
+Fig House,Room 1,Sofia Reyes,(323) 555-0188,sofia.r@design.co,1100,2026-03-01,Active,Designer,Sister (323) 555-0190`;
 
 export const CsvImportModal: React.FC<CsvImportModalProps> = ({
   isOpen,

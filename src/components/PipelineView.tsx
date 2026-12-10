@@ -19,6 +19,7 @@ import { toast } from "sonner";
 import { fetchDashboard, postSheetAction } from "@/lib/sheetsApi";
 import { OsintDossierModal } from "@/components/OsintDossierModal";
 import type { ManagerProfile } from "@/lib/auth";
+import { PROPERTY_NAMES } from "@/lib/sheetTransforms";
 
 /** Sheet Status labels → Kanban column IDs */
 const STATUS_TO_COLUMN: Record<string, string> = {
@@ -244,6 +245,7 @@ export const PipelineView: React.FC<PipelineViewProps> = ({
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [source, setSource] = useState("SPAREROOM");
+  const [propertyInterest, setPropertyInterest] = useState(PROPERTY_NAMES[0] || "VICTORY Valley Lodge");
   const [message, setMessage] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isResetting, setIsResetting] = useState(false);
@@ -380,7 +382,7 @@ export const PipelineView: React.FC<PipelineViewProps> = ({
       const res = await fetch("/api/webhooks/leads", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, phone, email, source, message }),
+        body: JSON.stringify({ name, phone, email, source, message, propertyInterest }),
       });
       const data = await res.json();
       if (res.ok) {
@@ -390,6 +392,7 @@ export const PipelineView: React.FC<PipelineViewProps> = ({
         setPhone("");
         setEmail("");
         setMessage("");
+        setPropertyInterest(PROPERTY_NAMES[0] || "VICTORY Valley Lodge");
       } else {
         toast.error(data.error || "Failed to create lead.");
       }
@@ -885,6 +888,23 @@ export const PipelineView: React.FC<PipelineViewProps> = ({
                     <option value="DIRECT">Direct Website / Sign</option>
                   </select>
                 </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold uppercase text-warmstone-400 mb-1">
+                  Property Interest
+                </label>
+                <select
+                  value={propertyInterest}
+                  onChange={(e) => setPropertyInterest(e.target.value)}
+                  className="w-full px-3 py-2 bg-warmstone-950 border border-warmstone-700 rounded-xl text-sand-100 focus:outline-none"
+                >
+                  {PROPERTY_NAMES.map((p) => (
+                    <option key={p} value={p}>
+                      {p}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               <div>

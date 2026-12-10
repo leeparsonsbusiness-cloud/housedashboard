@@ -594,7 +594,10 @@ export const PropertyDrawer: React.FC<PropertyDrawerProps> = ({
 
         {/* Drawer Footer */}
         <div className="p-4 border-t border-warmstone-800 bg-warmstone-950 flex items-center justify-between text-xs text-warmstone-400">
-          <span>Bohemian Oasis Lodge • VICTORY Valley Lodge & WEST's Bohemian USC Mansion</span>
+          <span>
+            Bohemian Oasis Lodge • VICTORY Valley Lodge · WEST&apos;s Bohemian USC Mansion · Fig
+            House
+          </span>
           <button
             onClick={onClose}
             className="px-4 py-2 bg-warmstone-800 hover:bg-warmstone-700 text-sand-200 rounded-xl font-semibold transition-all border border-warmstone-700"

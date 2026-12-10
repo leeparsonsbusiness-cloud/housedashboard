@@ -14,7 +14,9 @@
 var SPREADSHEET_ID = ''; // optional — leave blank to use the bound spreadsheet
 var TENANTS_SHEET = 'Tenants';
 var LEADS_SHEET = 'Leads';
+/** Payments tracking disabled — do not read/write the Payments tab. */
 var PAYMENTS_SHEET = 'Payments';
+var PAYMENTS_ENABLED = false;
 var MAINTENANCE_SHEET = 'Maintenance';
 var REMINDERS_SHEET = 'Reminders';
 var STAFF_SHEET = 'Staff';
@@ -349,7 +351,8 @@ function doGet(e) {
       status: 'success',
       leads: sheetToObjects_(LEADS_SHEET),
       tenants: tenants,
-      payments: sheetToObjects_(PAYMENTS_SHEET),
+      // Payment tracking disabled — always return empty
+      payments: [],
       maintenance: sheetToObjects_(MAINTENANCE_SHEET),
       reminders: sheetToObjects_(REMINDERS_SHEET),
       staff: getPublicStaff_(true)
@@ -379,8 +382,12 @@ function doPost(e) {
     if (action === 'uploadTenantDoc') return handleUploadTenantDoc_(body);
     if (action === 'bulkImportTenants') return handleBulkImport_(body);
     if (action === 'updateLead') return handleUpdateLead_(body);
-    if (action === 'logPayment') return handleLogPayment_(body);
-    if (action === 'updatePaymentStatus') return handleUpdatePaymentStatus_(body);
+    if (action === 'logPayment' || action === 'updatePaymentStatus') {
+      return jsonOut_({
+        status: 'error',
+        error: 'Payment tracking is disabled. Ledger is Coming Soon.'
+      });
+    }
     if (action === 'logWorkOrder') return handleLogWorkOrder_(body);
     if (action === 'updateWorkOrder') return handleUpdateWorkOrder_(body);
     if (action === 'saveReminder') return handleSaveReminder_(body);
@@ -612,53 +619,27 @@ function handleUpdateLead_(body) {
   });
 }
 
+/**
+ * DISABLED — payment email parsing / Payments tab sync.
+ * Kept as a no-op stub so old time-driven triggers cannot write payments.
+ */
+function processPaymentEmails() {
+  // Payment tracking disabled — do not read Gmail or write the Payments sheet.
+  return;
+}
+
 function handleLogPayment_(body) {
-  var ss = getSpreadsheet_();
-  var sheet = ss.getSheetByName(PAYMENTS_SHEET) || ss.insertSheet(PAYMENTS_SHEET);
-  if (sheet.getLastRow() === 0) {
-    sheet.appendRow([
-      'ID',
-      'Date',
-      'Resident Name',
-      'Property',
-      'Room',
-      'Amount',
-      'Method',
-      'Transfer Details',
-      'Status'
-    ]);
-  }
-  sheet.appendRow([
-    'P-' + Date.now(),
-    body.date || new Date().toISOString().slice(0, 10),
-    body.residentName || '',
-    body.property || '',
-    body.room || '',
-    body.amount || 0,
-    body.method || '',
-    body.transferDetails || '',
-    body.status || 'Paid'
-  ]);
-  return jsonOut_({ status: 'success' });
+  return jsonOut_({
+    status: 'error',
+    error: 'Payment tracking is disabled. Ledger is Coming Soon.'
+  });
 }
 
 function handleUpdatePaymentStatus_(body) {
-  var ss = getSpreadsheet_();
-  var sheet = ss.getSheetByName(PAYMENTS_SHEET);
-  if (!sheet) return jsonOut_({ status: 'error', error: 'Payments sheet missing' });
-  var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
-  var idIdx = findHeaderIndex_(headers, 'ID');
-  var stIdx = findHeaderIndex_(headers, 'Status');
-  var last = sheet.getLastRow();
-  if (last < 2 || idIdx < 0 || stIdx < 0) return jsonOut_({ status: 'error', error: 'Not found' });
-  var ids = sheet.getRange(2, idIdx + 1, last - 1, 1).getValues();
-  for (var i = 0; i < ids.length; i++) {
-    if (String(ids[i][0]) === String(body.id)) {
-      sheet.getRange(i + 2, stIdx + 1).setValue(body.status);
-      return jsonOut_({ status: 'success' });
-    }
-  }
-  return jsonOut_({ status: 'error', error: 'Payment not found' });
+  return jsonOut_({
+    status: 'error',
+    error: 'Payment tracking is disabled. Ledger is Coming Soon.'
+  });
 }
 
 function handleLogWorkOrder_(body) {

@@ -24,7 +24,18 @@ export const PROPERTY_CATALOG = [
     imageUrl:
       "https://images.unsplash.com/photo-1600585154526-990dced4db0d?w=1200&auto=format&fit=crop&q=80",
   },
+  {
+    id: "fig",
+    name: "Fig House",
+    match: (name: string) => /fig/i.test(name),
+    address: "Los Angeles, CA",
+    imageUrl:
+      "https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?w=1200&auto=format&fit=crop&q=80",
+  },
 ] as const;
+
+/** Canonical property names for dropdowns (Add Tenant, Lead Intake, filters). */
+export const PROPERTY_NAMES = PROPERTY_CATALOG.map((p) => p.name);
 
 export function resolvePropertyMeta(propertyName: string) {
   const found = PROPERTY_CATALOG.find((p) => p.match(propertyName || ""));

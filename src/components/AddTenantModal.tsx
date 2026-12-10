@@ -12,6 +12,7 @@ import {
   toggleHiddenField,
 } from "@/lib/tenantVisibility";
 import { FieldVisibilityToggle } from "./FieldVisibilityToggle";
+import { PROPERTY_NAMES } from "@/lib/sheetTransforms";
 
 interface AddTenantModalProps {
   isOpen: boolean;
@@ -21,7 +22,7 @@ interface AddTenantModalProps {
   defaultRoom?: string;
 }
 
-const PROPERTIES = ["VICTORY Valley Lodge", "WEST's Bohemian USC Mansion"];
+const PROPERTIES = [...PROPERTY_NAMES];
 const ROOMS = ["Room 1", "Room 2", "Room 3", "Room 4", "Room 5", "Room 6"];
 
 export const AddTenantModal: React.FC<AddTenantModalProps> = ({

@@ -8,7 +8,6 @@ import { LedgerView } from "@/components/LedgerView";
 import { MaintenanceView } from "@/components/MaintenanceView";
 import { MgmtRemindersView } from "@/components/MgmtRemindersView";
 import { PropertyDrawer } from "@/components/PropertyDrawer";
-import { AssignPaymentModal } from "@/components/AssignPaymentModal";
 import { CsvImportModal } from "@/components/CsvImportModal";
 import { AddTenantModal } from "@/components/AddTenantModal";
 import { PinLoginModal } from "@/components/PinLoginModal";
@@ -19,7 +18,6 @@ import {
   buildPropertiesFromTenants,
   deriveAlertsFromLive,
   normalizeMaintenance,
-  normalizePayment,
   normalizeReminder,
   normalizeTenant,
 } from "@/lib/sheetTransforms";
@@ -41,14 +39,12 @@ export default function Home() {
   >("PROPERTIES");
   const [activeRole, setActiveRole] = useState<AppRole>("MANAGER");
   const [activeManager, setActiveManager] = useState<ManagerProfile | null>(null);
-  const [arcadeMode, setArcadeMode] = useState<boolean>(false);
   const [elevatePromptOpen, setElevatePromptOpen] = useState(false);
 
   // Live sheet data
   const [properties, setProperties] = useState<any[]>([]);
   const [alerts, setAlerts] = useState<any[]>([]);
   const [tickets, setTickets] = useState<any[]>([]);
-  const [transactions, setTransactions] = useState<any[]>([]);
   const [tenants, setTenants] = useState<any[]>([]);
   const [reminders, setReminders] = useState<any[]>([]);
   const [backendPending, setBackendPending] = useState(false);
@@ -57,8 +53,6 @@ export default function Home() {
 
   // Modals / Drawers
   const [selectedProperty, setSelectedProperty] = useState<any | null>(null);
-  const [assignAlert, setAssignAlert] = useState<any | null>(null);
-  const [assignTransaction, setAssignTransaction] = useState<any | null>(null);
   const [isCsvImportOpen, setIsCsvImportOpen] = useState<boolean>(false);
   const [isAddTenantOpen, setIsAddTenantOpen] = useState<boolean>(false);
 
@@ -69,8 +63,6 @@ export default function Home() {
       typeof window !== "undefined"
         ? (sessionStorage.getItem(AUTH_STORAGE.role) as AppRole | null)
         : null;
-    const savedArcade =
-      typeof window !== "undefined" ? sessionStorage.getItem(AUTH_STORAGE.arcade) : null;
     if (savedAuth === "true") {
       setIsAuthenticated(true);
       if (savedRole === "OWNER" || savedRole === "MANAGER") setActiveRole(savedRole);
@@ -78,19 +70,12 @@ export default function Home() {
         setActiveManager(loadManagerSession());
       }
     }
-    if (savedArcade === "true") setArcadeMode(true);
+    // Clear any leftover arcade session flag
+    if (typeof window !== "undefined") {
+      sessionStorage.removeItem(AUTH_STORAGE.arcade);
+    }
     setAuthChecked(true);
   }, []);
-
-  useEffect(() => {
-    if (typeof document === "undefined") return;
-    const root = document.documentElement;
-    if (arcadeMode && activeRole === "MANAGER") {
-      root.setAttribute("data-theme", "arcade");
-    } else {
-      root.removeAttribute("data-theme");
-    }
-  }, [arcadeMode, activeRole]);
 
   const persistRole = (role: AppRole) => {
     setActiveRole(role);
@@ -137,13 +122,11 @@ export default function Home() {
   const handleRoleChange = (role: AppRole) => {
     if (role === activeRole) return;
 
-    // Manager → Owner requires Owner PIN re-auth
     if (role === "OWNER" && activeRole === "MANAGER") {
       setElevatePromptOpen(true);
       return;
     }
 
-    // Owner → Manager: keep last manager session if present, else force re-login for attribution
     if (role === "MANAGER" && activeRole === "OWNER") {
       const saved = loadManagerSession();
       if (!saved) {
@@ -165,62 +148,49 @@ export default function Home() {
     }
   };
 
-  const handleArcadeModeChange = (enabled: boolean) => {
-    setArcadeMode(enabled);
-    if (typeof window !== "undefined") {
-      sessionStorage.setItem(AUTH_STORAGE.arcade, enabled ? "true" : "false");
-    }
-  };
-
   const fetchAllData = useCallback(async () => {
     try {
       const roleParam = activeRole === "OWNER" ? "owner" : "manager";
       const data = await fetchDashboard(roleParam);
 
-      setBackendPending(data.backendPending);
-      setMissingModules(data.missingModules);
+      // Payments are intentionally disabled — ignore payments missing from backend
+      const missing = (data.missingModules || []).filter((m) => m !== "payments");
+      setBackendPending(missing.length > 0);
+      setMissingModules(missing);
 
       const uiTenants = data.tenants.map(normalizeTenant);
-      const uiPayments = data.payments.map(normalizePayment);
       const uiTickets = data.maintenance.map(normalizeMaintenance);
       const uiReminders = data.reminders.map(normalizeReminder);
-      const uiProperties = buildPropertiesFromTenants(data.tenants, data.maintenance);
-
-      const enriched = uiProperties.map((prop) => {
-        const collected = uiPayments
-          .filter((p) => p.property?.id === prop.id && p.status === "PAID")
-          .reduce((sum, p) => sum + p.amount, 0);
-        return {
+      const uiProperties = buildPropertiesFromTenants(data.tenants, data.maintenance).map(
+        (prop) => ({
           ...prop,
-          paymentTransactions: uiPayments.filter((p) => p.property?.id === prop.id),
+          paymentTransactions: [],
           stats: {
             ...prop.stats,
-            totalCollectedRent: collected,
+            totalCollectedRent: 0,
           },
-        };
-      });
+        })
+      );
 
       setTenants(uiTenants);
-      setTransactions(uiPayments);
       setTickets(uiTickets);
       setReminders(uiReminders);
-      setProperties(enriched);
-      setAlerts(deriveAlertsFromLive(uiTickets, uiPayments));
+      setProperties(uiProperties);
+      setAlerts(deriveAlertsFromLive(uiTickets, []));
 
       setSelectedProperty((prev: any | null) => {
         if (!prev) return prev;
-        return enriched.find((p) => p.id === prev.id) || prev;
+        return uiProperties.find((p) => p.id === prev.id) || prev;
       });
     } catch (e) {
       console.error("Error loading live dashboard data:", e);
       toast.error("Failed to sync live lodge data from Google Sheets.");
       setProperties(buildPropertiesFromTenants([], []));
       setTenants([]);
-      setTransactions([]);
       setTickets([]);
       setReminders([]);
       setBackendPending(true);
-      setMissingModules(["tenants", "payments", "maintenance", "reminders"]);
+      setMissingModules(["tenants", "maintenance", "reminders"]);
     } finally {
       setIsLoading(false);
     }
@@ -232,18 +202,6 @@ export default function Home() {
     }
   }, [isAuthenticated, activeRole, fetchAllData]);
 
-  const handleOpenAssignPaymentFromAlert = (alert: any) => {
-    setAssignAlert(alert);
-    setAssignTransaction(null);
-  };
-
-  const handleOpenAssignPaymentFromTransaction = (transaction: any) => {
-    setAssignTransaction(transaction);
-    setAssignAlert(null);
-  };
-
-  const showArcadeOverlay = arcadeMode && activeRole === "MANAGER";
-
   if (!authChecked) {
     return <div className="min-h-screen bg-warmstone-950" />;
   }
@@ -253,13 +211,7 @@ export default function Home() {
   }
 
   return (
-    <div
-      className={`min-h-screen bg-[var(--bo-bg)] text-[var(--bo-text)] flex flex-col selection:bg-amber-800/40 selection:text-sand-100 arcade-root ${
-        showArcadeOverlay ? "font-mono" : ""
-      }`}
-    >
-      {showArcadeOverlay && <div className="arcade-scanlines" aria-hidden="true" />}
-
+    <div className="min-h-screen bg-[var(--bo-bg)] text-[var(--bo-text)] flex flex-col selection:bg-amber-800/40 selection:text-sand-100">
       {elevatePromptOpen && (
         <PinLoginModal
           mode="elevate"
@@ -276,8 +228,6 @@ export default function Home() {
         onRoleChange={handleRoleChange}
         urgentAlertsCount={alerts.length}
         onLock={handleLock}
-        arcadeMode={arcadeMode}
-        onArcadeModeChange={handleArcadeModeChange}
       />
 
       <main className="flex-1 max-w-7xl mx-auto w-full px-3 sm:px-6 lg:px-8 py-5 sm:py-8 space-y-4 overflow-x-hidden">
@@ -304,7 +254,10 @@ export default function Home() {
             alerts={alerts}
             activeRole={activeRole}
             onSelectProperty={(prop) => setSelectedProperty(prop)}
-            onOpenAssignPayment={handleOpenAssignPaymentFromAlert}
+            onOpenAssignPayment={() => {
+              toast.info("Payments & Ledger — Coming Soon");
+              setCurrentTab("LEDGER");
+            }}
             onOpenMaintenanceModal={() => setCurrentTab("MAINTENANCE")}
             onOpenCsvImport={() => setIsCsvImportOpen(true)}
             onOpenAddTenant={() => setIsAddTenantOpen(true)}
@@ -315,12 +268,7 @@ export default function Home() {
         ) : currentTab === "REMINDERS" && activeRole === "OWNER" ? (
           <MgmtRemindersView reminders={reminders} onRefresh={fetchAllData} />
         ) : currentTab === "LEDGER" && activeRole === "OWNER" ? (
-          <LedgerView
-            transactions={transactions}
-            tenants={tenants}
-            onOpenAssignPayment={handleOpenAssignPaymentFromTransaction}
-            onRefresh={fetchAllData}
-          />
+          <LedgerView />
         ) : (
           <MaintenanceView
             tickets={tickets}
@@ -336,25 +284,13 @@ export default function Home() {
         onClose={() => setSelectedProperty(null)}
         property={selectedProperty}
         activeRole={activeRole}
-        payments={transactions}
+        payments={[]}
         onRefresh={fetchAllData}
         onOpenMaintenanceModal={() => {
           setSelectedProperty(null);
           setCurrentTab("MAINTENANCE");
         }}
         onOpenAddTenant={() => setIsAddTenantOpen(true)}
-      />
-
-      <AssignPaymentModal
-        isOpen={!!assignAlert || !!assignTransaction}
-        onClose={() => {
-          setAssignAlert(null);
-          setAssignTransaction(null);
-        }}
-        alert={assignAlert}
-        transaction={assignTransaction}
-        tenants={tenants}
-        onSuccess={fetchAllData}
       />
 
       <CsvImportModal

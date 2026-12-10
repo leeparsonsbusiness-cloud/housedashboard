@@ -250,7 +250,7 @@ export async function sendWeeklyMgmtRemindersEmail(reminders: any[], targetEmail
 
       <p style="font-size: 14px; color: #44403c; line-height: 1.5; font-family: sans-serif;">
         Hi <strong>Lee</strong>,<br/>
-        Here is your scheduled property checklist and management reminder for <strong>VICTORY Valley Lodge</strong> and <strong>WEST's Bohemian USC Mansion</strong>.
+        Here is your scheduled property checklist and management reminder for <strong>VICTORY Valley Lodge</strong>, <strong>WEST's Bohemian USC Mansion</strong>, and <strong>Fig House</strong>.
       </p>
 
       <div style="background: #ffffff; padding: 20px; border-radius: 12px; border: 1px solid #e7e0d6; margin: 20px 0; font-family: sans-serif;">

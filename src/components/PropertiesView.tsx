@@ -239,7 +239,7 @@ export const PropertiesView: React.FC<PropertiesViewProps> = ({
         {alerts.length === 0 ? (
           <div className="p-6 bg-warmstone-900/60 rounded-3xl border border-warmstone-800 flex items-center gap-3 text-xs text-warmstone-400">
             <CheckCircle2 className="w-5 h-5 text-oasis-500 shrink-0" />
-            <span>All systems running normally across both Bohemian Oasis Lodges. Zero pending critical alerts.</span>
+            <span>All systems running normally across all Bohemian Oasis lodges. Zero pending critical alerts.</span>
           </div>
         ) : (
           <div className="space-y-2.5">

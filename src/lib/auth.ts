@@ -178,6 +178,7 @@ export function resolveRoleFromPin(pin: string): AppRole | null {
 export const AUTH_STORAGE = {
   auth: "coliving_auth",
   role: "coliving_role",
+  /** @deprecated arcade mode removed — key cleared on boot */
   arcade: "bo_arcade_mode",
   managerId: "bo_manager_id",
   managerName: "bo_manager_name",
