@@ -24,28 +24,82 @@
     --input: 214.3 31.8% 91.4%;
     --ring: 221.2 83.2% 53.3%;
     --radius: 0.75rem;
+
+    /* Bohemian Oasis Lodge (default) */
+    --bo-bg: #0e0c0a;
+    --bo-surface: #161311;
+    --bo-header-bg: rgba(14, 12, 10, 0.95);
+    --bo-nav-bg: #161311;
+    --bo-nav-active: rgba(146, 64, 14, 0.8);
+    --bo-border: #26211d;
+    --bo-text: #f5efeb;
+    --bo-muted: #8c7f72;
+    --bo-accent: #d97706;
+    --bo-accent-from: #b45309;
+    --bo-accent-to: #78350f;
+    --bo-accent-border: rgba(217, 119, 6, 0.3);
+    --bo-display-font: Georgia, Cambria, "Times New Roman", serif;
+    --bo-body-font: ui-sans-serif, system-ui, sans-serif;
   }
 
   .dark {
-    --background: 224 25% 8%;
-    --foreground: 210 40% 98%;
-    --card: 224 22% 11%;
-    --card-foreground: 210 40% 98%;
-    --popover: 224 22% 11%;
-    --popover-foreground: 210 40% 98%;
-    --primary: 217.2 91.2% 59.8%;
-    --primary-foreground: 222.2 47.4% 11.2%;
-    --secondary: 217.2 32.6% 17.5%;
-    --secondary-foreground: 210 40% 98%;
-    --muted: 217.2 32.6% 17.5%;
-    --muted-foreground: 215 20.2% 65.1%;
-    --accent: 217.2 32.6% 17.5%;
-    --accent-foreground: 210 40% 98%;
+    --background: 24 14% 5%;
+    --foreground: 30 20% 96%;
+    --card: 24 12% 8%;
+    --card-foreground: 30 20% 96%;
+    --popover: 24 12% 8%;
+    --popover-foreground: 30 20% 96%;
+    --primary: 32 80% 45%;
+    --primary-foreground: 30 20% 96%;
+    --secondary: 24 12% 14%;
+    --secondary-foreground: 30 20% 96%;
+    --muted: 24 12% 14%;
+    --muted-foreground: 30 10% 55%;
+    --accent: 24 12% 14%;
+    --accent-foreground: 30 20% 96%;
     --destructive: 0 62.8% 30.6%;
     --destructive-foreground: 210 40% 98%;
-    --border: 217.2 32.6% 17.5%;
-    --input: 217.2 32.6% 17.5%;
-    --ring: 224.3 76.3% 48%;
+    --border: 24 12% 14%;
+    --input: 24 12% 14%;
+    --ring: 32 80% 45%;
+  }
+
+  /* 1990s Retro CRT Arcade theme */
+  [data-theme="arcade"] {
+    --bo-bg: #050805;
+    --bo-surface: #0a120a;
+    --bo-header-bg: rgba(5, 8, 5, 0.96);
+    --bo-nav-bg: #0a120a;
+    --bo-nav-active: rgba(34, 197, 94, 0.25);
+    --bo-border: #1a3a1a;
+    --bo-text: #b8ffb8;
+    --bo-muted: #5a8a5a;
+    --bo-accent: #ffbf00;
+    --bo-accent-from: #22c55e;
+    --bo-accent-to: #ca8a04;
+    --bo-accent-border: rgba(34, 197, 94, 0.45);
+    --bo-display-font: "Courier New", Courier, ui-monospace, monospace;
+    --bo-body-font: "Courier New", Courier, ui-monospace, monospace;
+
+    --background: 120 40% 3%;
+    --foreground: 120 100% 85%;
+    --card: 120 30% 6%;
+    --card-foreground: 120 100% 85%;
+    --primary: 45 100% 50%;
+    --primary-foreground: 120 40% 3%;
+    --border: 120 30% 15%;
+    --muted-foreground: 120 25% 45%;
+  }
+
+  [data-theme="arcade"] body,
+  [data-theme="arcade"] .arcade-root {
+    font-family: var(--bo-body-font);
+    letter-spacing: 0.02em;
+    text-shadow: 0 0 2px rgba(34, 197, 94, 0.35);
+  }
+
+  [data-theme="arcade"] .font-serif {
+    font-family: var(--bo-display-font) !important;
   }
 }
 
@@ -56,6 +110,8 @@
   body {
     @apply bg-background text-foreground antialiased selection:bg-primary/20 selection:text-primary;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    background-color: var(--bo-bg);
+    color: var(--bo-text);
   }
 }
 
@@ -75,6 +131,10 @@
   background: rgba(150, 150, 150, 0.45);
 }
 
+[data-theme="arcade"] ::-webkit-scrollbar-thumb {
+  background: rgba(34, 197, 94, 0.35);
+}
+
 @keyframes pulse-subtle {
   0%, 100% { opacity: 1; transform: scale(1); }
   50% { opacity: 0.85; transform: scale(1.02); }
@@ -82,4 +142,54 @@
 
 .animate-pulse-subtle {
   animation: pulse-subtle 3s infinite ease-in-out;
+}
+
+/* CRT scanlines overlay (pointer-events-none) */
+.arcade-scanlines {
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: repeating-linear-gradient(
+    0deg,
+    rgba(0, 0, 0, 0.15) 0px,
+    rgba(0, 0, 0, 0.15) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+  mix-blend-mode: multiply;
+  opacity: 0.45;
+}
+
+.arcade-scanlines::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at center, transparent 55%, rgba(0, 0, 0, 0.45) 100%);
+  pointer-events: none;
+}
+
+/* iPhone / touch polish */
+.touch-scroll {
+  -webkit-overflow-scrolling: touch;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+
+.safe-area-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.safe-area-pad {
+  padding-top: max(1rem, env(safe-area-inset-top, 0px));
+  padding-bottom: max(1rem, env(safe-area-inset-bottom, 0px));
+  padding-left: max(1rem, env(safe-area-inset-left, 0px));
+  padding-right: max(1rem, env(safe-area-inset-right, 0px));
+}
+
+/* Smooth modal / drawer scrolling on iOS */
+.modal-scroll {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
 }

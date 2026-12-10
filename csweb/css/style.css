@@ -2,35 +2,35 @@
 
 @layer utilities {
   .bg-radial-vignette {
-    background: radial-gradient(circle at center, transparent 35%, rgba(5, 7, 13, 0.95) 90%);
+    background: radial-gradient(circle at center, transparent 40%, rgba(3, 6, 12, 0.95) 92%);
   }
 }
 
 /* Custom Scrollbar */
 ::-webkit-scrollbar {
-  width: 6px;
+  width: 5px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #05070d;
+  background: #03060c;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(0, 242, 254, 0.25);
+  background: rgba(0, 242, 254, 0.3);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(0, 242, 254, 0.6);
+  background: rgba(0, 242, 254, 0.7);
 }
 
-/* Story Cards Floating HUD */
+/* Story Cards: Compact Sleek Bottom-Left Floating HUD */
 .story-card {
   will-change: transform, opacity;
-  transform: translateY(30px);
-  transition: opacity 0.5s cubic-bezier(0.16, 1, 0.3, 1),
-              transform 0.5s cubic-bezier(0.16, 1, 0.3, 1),
-              filter 0.5s ease;
+  transform: translateY(20px);
+  transition: opacity 0.4s cubic-bezier(0.16, 1, 0.3, 1),
+              transform 0.4s cubic-bezier(0.16, 1, 0.3, 1),
+              filter 0.4s ease;
 }
 
 .story-card.active {
@@ -43,58 +43,18 @@
 .story-card.inactive {
   opacity: 0 !important;
   pointer-events: none !important;
-  transform: translateY(30px) !important;
-  filter: blur(8px) !important;
+  transform: translateY(20px) !important;
+  filter: blur(6px) !important;
 }
 
-/* Medical Crosshair Grid */
-.medical-grid-overlay {
-  background-size: 40px 40px;
-  background-image: 
-    linear-gradient(to right, rgba(0, 242, 254, 0.04) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(0, 242, 254, 0.04) 1px, transparent 1px);
-}
-
-/* Biometric Pulse Animation */
-@keyframes arterial-pulse {
-  0%, 100% {
-    transform: scale(1);
-    filter: drop-shadow(0 0 15px rgba(255, 42, 95, 0.4));
-  }
-  50% {
-    transform: scale(1.04);
-    filter: drop-shadow(0 0 25px rgba(255, 42, 95, 0.8));
-  }
-}
-
-.animate-arterial {
-  animation: arterial-pulse 1.2s infinite ease-in-out;
-}
-
-/* Calcified Plaque Glow */
-@keyframes plaque-shimmer {
-  0%, 100% {
-    opacity: 0.6;
-    box-shadow: 0 0 10px #ffd15c, inset 0 0 10px #ffd15c;
-  }
-  50% {
-    opacity: 1;
-    box-shadow: 0 0 22px #fff3b0, inset 0 0 15px #ffd15c;
-  }
-}
-
-.calcium-glow {
-  animation: plaque-shimmer 2s infinite ease-in-out;
-}
-
-/* Navigation active step */
+/* Navigation Active State */
 .nav-step-btn.active {
   background: rgba(255, 255, 255, 0.12);
   color: #00f2fe;
-  box-shadow: 0 0 12px rgba(0, 242, 254, 0.2);
+  box-shadow: 0 0 10px rgba(0, 242, 254, 0.25);
 }
 
-/* Booking Stepper Active */
+/* Booking Stepper */
 .booking-step-tab.active-tab {
   color: #00f2fe;
   font-weight: 700;
@@ -106,22 +66,22 @@
   box-shadow: 0 0 15px rgba(0, 242, 254, 0.5);
 }
 
-/* Location Card Selected */
+/* Card Selection */
 .location-card.selected {
   border-color: #00f2fe;
   background: rgba(0, 242, 254, 0.08);
 }
 
-/* Date Pill Selected */
+/* Date Pill Selection */
 .date-pill.selected {
   background: rgba(0, 242, 254, 0.2);
   border-color: #00f2fe;
 }
 
-/* Time Slot Selected */
+/* Time Slot Selection */
 .time-slot-btn.selected {
   background: #00f2fe;
   color: #000;
   font-weight: 700;
-  box-shadow: 0 0 15px rgba(0, 242, 254, 0.4);
+  box-shadow: 0 0 12px rgba(0, 242, 254, 0.4);
 }

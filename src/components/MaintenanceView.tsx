@@ -143,7 +143,7 @@ export const MaintenanceView: React.FC<MaintenanceViewProps> = ({
                                 : "bg-oasis-950/40 text-oasis-300 border border-oasis-600/30"
                             }`}
                           >
-                            {ticket.urgency.replace("_", " ")}
+                            {(ticket.urgency || "P3_ROUTINE").replace("_", " ")}
                           </span>
                           <span className="text-xs text-warmstone-400 font-serif">
                             {ticket.property?.name}

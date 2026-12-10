@@ -31,6 +31,8 @@ import {
 } from "lucide-react";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { toast } from "sonner";
+import { fileToBase64, postSheetAction } from "@/lib/sheetsApi";
+import { parseDocLinks } from "@/lib/sheetTransforms";
 
 interface PropertyDrawerProps {
   isOpen: boolean;
@@ -90,21 +92,19 @@ export const PropertyDrawer: React.FC<PropertyDrawerProps> = ({
 
   const handleSaveTenantNotes = async () => {
     if (!selectedTenant || activeRole !== "OWNER") return;
+    const previous = selectedTenant.notes;
+    setSelectedTenant({ ...selectedTenant, notes: editingNotes });
+    setIsEditingNotes(false);
     try {
-      const res = await fetch("/api/tenants", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: selectedTenant.id, notes: editingNotes }),
+      await postSheetAction({
+        action: "updateTenantNotes",
+        id: selectedTenant.id,
+        notes: editingNotes,
       });
-      if (res.ok) {
-        toast.success("Tenant notes saved.");
-        setSelectedTenant({ ...selectedTenant, notes: editingNotes });
-        setIsEditingNotes(false);
-        onRefresh();
-      } else {
-        toast.error("Failed to save notes.");
-      }
+      toast.success("Tenant notes saved.");
+      onRefresh();
     } catch (e) {
+      setSelectedTenant({ ...selectedTenant, notes: previous });
       toast.error("Error updating notes.");
     }
   };
@@ -112,27 +112,19 @@ export const PropertyDrawer: React.FC<PropertyDrawerProps> = ({
   const handleLogNotice = async () => {
     if (!selectedTenant || activeRole !== "OWNER") return;
     try {
-      const res = await fetch("/api/tenants", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          id: selectedTenant.id,
-          status: "NOTICE_GIVEN",
-          moveOutDate,
-        }),
+      await postSheetAction({
+        action: "updateTenantNotes",
+        id: selectedTenant.id,
+        notes: `${editingNotes || selectedTenant.notes || ""}\n[Notice Given] Expected move-out: ${moveOutDate}`.trim(),
       });
-      if (res.ok) {
-        toast.success(`Move-out notice recorded for ${selectedTenant.name}`);
-        setSelectedTenant({
-          ...selectedTenant,
-          status: "NOTICE_GIVEN",
-          moveOutDate,
-        });
-        setNoticeModalOpen(false);
-        onRefresh();
-      } else {
-        toast.error("Failed to update notice.");
-      }
+      toast.success(`Move-out notice recorded for ${selectedTenant.name}`);
+      setSelectedTenant({
+        ...selectedTenant,
+        status: "NOTICE_GIVEN",
+        moveOutDate,
+      });
+      setNoticeModalOpen(false);
+      onRefresh();
     } catch (e) {
       toast.error("Error updating notice.");
     }
@@ -147,30 +139,53 @@ export const PropertyDrawer: React.FC<PropertyDrawerProps> = ({
 
     setIsUploadingDoc(true);
     try {
-      const formData = new FormData();
-      formData.append("file", selectedUploadFile);
-      formData.append("tenantId", selectedTenant.id);
-      formData.append("docType", docCategory);
-      if (customDocName) formData.append("customName", customDocName);
+      const { base64Data, mimeType } = await fileToBase64(selectedUploadFile);
+      const categoryLabel =
+        docCategory === "LEASE_AGREEMENT"
+          ? "Month-to-Month Lease"
+          : docCategory === "GOVERNMENT_ID"
+            ? "Government Photo ID"
+            : docCategory === "PROOF_OF_INCOME"
+              ? "Proof of Income"
+              : docCategory;
 
-      const res = await fetch("/api/upload", {
-        method: "POST",
-        body: formData,
+      await postSheetAction({
+        action: "uploadTenantDoc",
+        tenantId: selectedTenant.id,
+        residentName: selectedTenant.name,
+        property: property.name,
+        room: selectedRoom?.roomNumber || selectedTenant.roomNumber || "",
+        category: categoryLabel,
+        customLabel: customDocName || undefined,
+        fileName: selectedUploadFile.name,
+        mimeType,
+        base64Data,
       });
-      const data = await res.json();
 
-      if (res.ok) {
-        toast.success("Document uploaded successfully!");
-        setSelectedTenant({
-          ...selectedTenant,
-          documents: JSON.stringify(data.documents),
-        });
-        setSelectedUploadFile(null);
-        setCustomDocName("");
-        onRefresh();
-      } else {
-        toast.error(data.error || "Failed to upload document.");
+      const optimisticDoc = {
+        id: `local-${Date.now()}`,
+        name: customDocName || selectedUploadFile.name,
+        type: docCategory,
+        category: categoryLabel,
+        url: "#",
+        size: `${Math.round(selectedUploadFile.size / 1024)} KB`,
+        verified: true,
+        uploadDate: new Date().toISOString(),
+      };
+      let currentDocs: any[] = [];
+      try {
+        currentDocs = selectedTenant.documents ? JSON.parse(selectedTenant.documents) : [];
+      } catch {
+        currentDocs = [];
       }
+      setSelectedTenant({
+        ...selectedTenant,
+        documents: JSON.stringify([optimisticDoc, ...currentDocs]),
+      });
+      setSelectedUploadFile(null);
+      setCustomDocName("");
+      toast.success("Document uploaded to live sheet.");
+      onRefresh();
     } catch (err) {
       toast.error("Error uploading file.");
     } finally {
@@ -180,37 +195,33 @@ export const PropertyDrawer: React.FC<PropertyDrawerProps> = ({
 
   const handleDeleteDocument = async (docId: string) => {
     if (!selectedTenant || activeRole !== "OWNER") return;
+    // Optimistic local remove — sheet has no delete-doc action specified
+    let currentDocs: any[] = [];
     try {
-      const res = await fetch(
-        `/api/upload?tenantId=${selectedTenant.id}&docId=${encodeURIComponent(docId)}`,
-        { method: "DELETE" }
-      );
-      const data = await res.json();
-      if (res.ok) {
-        toast.success("Document removed.");
-        setSelectedTenant({
-          ...selectedTenant,
-          documents: JSON.stringify(data.documents),
-        });
-        onRefresh();
-      } else {
-        toast.error("Failed to delete document.");
-      }
-    } catch (e) {
-      toast.error("Error removing file.");
+      currentDocs = selectedTenant.documents ? JSON.parse(selectedTenant.documents) : [];
+    } catch {
+      currentDocs = [];
     }
+    const next = currentDocs.filter((d: any) => (d.id || d.url || d.name) !== docId);
+    setSelectedTenant({
+      ...selectedTenant,
+      documents: JSON.stringify(next),
+    });
+    toast.success("Document removed from view.");
   };
 
   let parsedDocs: any[] = [];
   try {
-    parsedDocs = selectedTenant?.documents ? JSON.parse(selectedTenant.documents) : [];
+    parsedDocs = selectedTenant?.documents
+      ? JSON.parse(selectedTenant.documents)
+      : parseDocLinks(selectedTenant?.["Doc Links"]);
   } catch (e) {
     parsedDocs = [];
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-end bg-black/80 backdrop-blur-sm animate-in fade-in">
-      <div className="bg-warmstone-900 border-l border-warmstone-800 w-full max-w-4xl h-full flex flex-col justify-between shadow-2xl overflow-hidden relative">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-end bg-black/80 backdrop-blur-sm animate-in fade-in">
+      <div className="bg-warmstone-900 border-l border-warmstone-800 w-full max-w-4xl h-[95dvh] sm:h-full rounded-t-3xl sm:rounded-none flex flex-col justify-between shadow-2xl overflow-hidden relative">
         {/* Drawer Top Header */}
         <div className="p-6 border-b border-warmstone-800 bg-warmstone-950 flex items-start justify-between gap-4 shrink-0">
           <div className="flex items-start gap-4">
@@ -259,7 +270,7 @@ export const PropertyDrawer: React.FC<PropertyDrawerProps> = ({
         </div>
 
         {/* Drawer Scrollable Body */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-6">
+        <div className="flex-1 overflow-y-auto modal-scroll p-4 sm:p-6 space-y-6">
           {/* 1. WORK ORDERS AT THE TOP */}
           <div className="bg-warmstone-950 p-5 rounded-3xl border border-warmstone-800 space-y-3">
             <div className="flex items-center justify-between">
@@ -335,7 +346,7 @@ export const PropertyDrawer: React.FC<PropertyDrawerProps> = ({
             </div>
 
             {/* Exactly 6 Room Boxes Grid */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3 font-sans">
+            <div className="grid grid-cols-3 sm:grid-cols-3 md:grid-cols-6 gap-2 sm:gap-3 font-sans">
               {rooms.slice(0, 6).map((room: any) => {
                 const isSelected = selectedRoom?.id === room.id;
                 const isVacant = room.status === "VACANT";
@@ -382,7 +393,7 @@ export const PropertyDrawer: React.FC<PropertyDrawerProps> = ({
                     </div>
 
                     <div className="text-[10px] uppercase font-bold tracking-wider text-warmstone-500">
-                      {room.status.replace("_", " ")}
+                      {(room.status || "VACANT").replace("_", " ")}
                     </div>
                   </button>
                 );

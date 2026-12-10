@@ -161,21 +161,21 @@ export const PropertiesView: React.FC<PropertiesViewProps> = ({
                     <div className="bg-warmstone-950/80 p-3 rounded-2xl border border-warmstone-800 text-center">
                       <div className="text-warmstone-400 text-[11px]">Occupied</div>
                       <div className="text-base font-extrabold text-oasis-400 mt-0.5">
-                        {stats.occupiedCount} Rooms
+                        {stats.occupiedCount} {stats.occupiedCount === 1 ? "Room" : "Rooms"}
                       </div>
                     </div>
 
                     <div className="bg-warmstone-950/80 p-3 rounded-2xl border border-warmstone-800 text-center">
                       <div className="text-warmstone-400 text-[11px]">Vacant</div>
                       <div className="text-base font-extrabold text-terracotta-500 mt-0.5">
-                        {stats.vacantCount} Rooms
+                        {stats.vacantCount} {stats.vacantCount === 1 ? "Room" : "Rooms"}
                       </div>
                     </div>
 
                     <div className="bg-warmstone-950/80 p-3 rounded-2xl border border-warmstone-800 text-center">
                       <div className="text-warmstone-400 text-[11px]">Notice Given</div>
                       <div className="text-base font-extrabold text-amber-400 mt-0.5">
-                        {stats.noticeGivenCount} Rooms
+                        {stats.noticeGivenCount} {stats.noticeGivenCount === 1 ? "Room" : "Rooms"}
                       </div>
                     </div>
                   </div>

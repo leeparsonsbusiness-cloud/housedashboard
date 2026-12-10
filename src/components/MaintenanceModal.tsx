@@ -1,8 +1,10 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { Wrench, X, AlertTriangle, Building, Check, Send } from "lucide-react";
+import { Wrench, X, Send } from "lucide-react";
 import { toast } from "sonner";
+import { postSheetAction } from "@/lib/sheetsApi";
+import { priorityToSheetLabel, statusToSheetLabel } from "@/lib/sheetTransforms";
 
 interface MaintenanceModalProps {
   isOpen: boolean;
@@ -26,7 +28,6 @@ export const MaintenanceModal: React.FC<MaintenanceModalProps> = ({
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [urgency, setUrgency] = useState("P3_ROUTINE");
-  const [category, setCategory] = useState("GENERAL");
   const [status, setStatus] = useState("OPEN");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -37,7 +38,6 @@ export const MaintenanceModal: React.FC<MaintenanceModalProps> = ({
       setTitle(ticket.title || "");
       setDescription(ticket.description || "");
       setUrgency(ticket.urgency || "P3_ROUTINE");
-      setCategory(ticket.category || "GENERAL");
       setStatus(ticket.status || "OPEN");
     } else {
       if (properties.length > 0) setPropertyId(properties[0].id);
@@ -45,12 +45,16 @@ export const MaintenanceModal: React.FC<MaintenanceModalProps> = ({
       setTitle("");
       setDescription("");
       setUrgency("P3_ROUTINE");
-      setCategory("GENERAL");
       setStatus("OPEN");
     }
   }, [ticket, properties, isOpen]);
 
   if (!isOpen) return null;
+
+  const selectedPropertyName =
+    properties.find((p) => p.id === propertyId)?.name ||
+    ticket?.property?.name ||
+    "VICTORY Valley Lodge";
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -62,49 +66,31 @@ export const MaintenanceModal: React.FC<MaintenanceModalProps> = ({
     setIsSubmitting(true);
     try {
       if (ticket?.id) {
-        // Owner status update
-        const res = await fetch("/api/maintenance", {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            id: ticket.id,
-            status,
-          }),
+        await postSheetAction({
+          action: "updateWorkOrder",
+          id: ticket.id,
+          status: statusToSheetLabel(status),
         });
-        if (res.ok) {
-          toast.success("Work order status updated.");
-          onSuccess();
-          onClose();
-        } else {
-          toast.error("Failed to update work order.");
-        }
+        toast.success("Work order status updated.");
+        onSuccess();
+        onClose();
       } else {
-        // New Work order creation
-        const res = await fetch("/api/maintenance", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            propertyId,
-            roomNumber,
-            title,
-            description,
-            category,
-            urgency,
-            submittedBy: activeRole === "MANAGER" ? "MANAGER" : "OWNER",
-          }),
+        await postSheetAction({
+          action: "logWorkOrder",
+          property: selectedPropertyName,
+          room: roomNumber,
+          title,
+          description,
+          priority: priorityToSheetLabel(urgency),
         });
 
-        if (res.ok) {
-          if (activeRole === "MANAGER") {
-            toast.success("✅ Work order submitted! An immediate email notification has been dispatched to the Property Owner.");
-          } else {
-            toast.success("Work order logged successfully.");
-          }
-          onSuccess();
-          onClose();
+        if (activeRole === "MANAGER") {
+          toast.success("Work order submitted to live sheet.");
         } else {
-          toast.error("Failed to create work order.");
+          toast.success("Work order logged successfully.");
         }
+        onSuccess();
+        onClose();
       }
     } catch (e) {
       toast.error("Error submitting work order.");
@@ -128,13 +114,11 @@ export const MaintenanceModal: React.FC<MaintenanceModalProps> = ({
                     ? "Manage Work Order"
                     : "Work Order Details"
                   : activeRole === "MANAGER"
-                  ? "Submit Work Order to Owner"
-                  : "Log Maintenance Work Order"}
+                    ? "Submit Work Order to Owner"
+                    : "Log Maintenance Work Order"}
               </h2>
               <p className="text-xs text-warmstone-400 mt-0.5">
-                {activeRole === "MANAGER"
-                  ? "Dispatches an instant email notification directly to the Property Owner."
-                  : "Review, assign status, or mark completed."}
+                Writes to the live Google Sheet maintenance tab.
               </p>
             </div>
           </div>
@@ -147,16 +131,15 @@ export const MaintenanceModal: React.FC<MaintenanceModalProps> = ({
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4 text-xs font-sans">
-          {/* Urgency Picker */}
           <div>
             <label className="block font-semibold uppercase tracking-wider text-warmstone-400 mb-1.5">
               Priority Urgency
             </label>
             <div className="grid grid-cols-3 gap-2">
               {[
-                { id: "P1_URGENT", label: "🔴 P1 Urgent", desc: "Leak / Heat / Lock" },
-                { id: "P2_MEDIUM", label: "🟡 P2 Medium", desc: "Appliance / Fixture" },
-                { id: "P3_ROUTINE", label: "🟢 P3 Routine", desc: "Minor Cosmetic" },
+                { id: "P1_URGENT", label: "P1 Urgent", desc: "Leak / Heat / Lock" },
+                { id: "P2_MEDIUM", label: "P2 Medium", desc: "Appliance / Fixture" },
+                { id: "P3_ROUTINE", label: "P3 Routine", desc: "Minor Cosmetic" },
               ].map((p) => (
                 <button
                   type="button"
@@ -176,7 +159,6 @@ export const MaintenanceModal: React.FC<MaintenanceModalProps> = ({
             </div>
           </div>
 
-          {/* Property & Room Pickers */}
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block font-semibold uppercase tracking-wider text-warmstone-400 mb-1">
@@ -217,7 +199,6 @@ export const MaintenanceModal: React.FC<MaintenanceModalProps> = ({
             </div>
           </div>
 
-          {/* Title */}
           <div>
             <label className="block font-semibold uppercase tracking-wider text-warmstone-400 mb-1">
               Issue Title *
@@ -233,7 +214,6 @@ export const MaintenanceModal: React.FC<MaintenanceModalProps> = ({
             />
           </div>
 
-          {/* Description */}
           <div>
             <label className="block font-semibold uppercase tracking-wider text-warmstone-400 mb-1">
               Description & Details *
@@ -249,7 +229,6 @@ export const MaintenanceModal: React.FC<MaintenanceModalProps> = ({
             />
           </div>
 
-          {/* Owner Status Control (When Editing Existing Ticket) */}
           {ticket && activeRole === "OWNER" && (
             <div className="p-3.5 bg-warmstone-950 rounded-2xl border border-warmstone-800 space-y-2">
               <label className="block font-semibold uppercase tracking-wider text-amber-400 text-[11px]">
@@ -260,18 +239,18 @@ export const MaintenanceModal: React.FC<MaintenanceModalProps> = ({
                 onChange={(e) => setStatus(e.target.value)}
                 className="w-full px-3 py-2 bg-warmstone-900 border border-warmstone-700 text-sand-100 rounded-xl text-xs focus:outline-none focus:border-amber-600"
               >
-                <option value="OPEN">Open / In Review</option>
-                <option value="IN_PROGRESS">In Progress (Technician Dispatched)</option>
-                <option value="RESOLVED">Resolved / Completed</option>
+                <option value="OPEN">OPEN</option>
+                <option value="IN_PROGRESS">IN PROGRESS</option>
+                <option value="RESOLVED">RESOLVED</option>
               </select>
             </div>
           )}
 
           {ticket && activeRole === "MANAGER" && (
             <div className="p-3.5 bg-warmstone-950 rounded-2xl border border-warmstone-800">
-              <span className="text-warmstone-400 text-xs">Current Status on Owner's Dashboard:</span>
+              <span className="text-warmstone-400 text-xs">Current Status on Owner&apos;s Dashboard:</span>
               <div className="font-bold text-amber-400 mt-0.5">
-                {ticket.status === "RESOLVED" ? "🟢 Completed / Resolved" : "🟡 Submitted / In Review"}
+                {ticket.status === "RESOLVED" ? "Completed / Resolved" : "Submitted / In Review"}
               </div>
             </div>
           )}
@@ -296,10 +275,10 @@ export const MaintenanceModal: React.FC<MaintenanceModalProps> = ({
                   {isSubmitting
                     ? "Processing..."
                     : ticket
-                    ? "Update Order Status"
-                    : activeRole === "MANAGER"
-                    ? "Submit & Email Owner"
-                    : "Save Work Order"}
+                      ? "Update Order Status"
+                      : activeRole === "MANAGER"
+                        ? "Submit Work Order"
+                        : "Save Work Order"}
                 </span>
               </button>
             )}

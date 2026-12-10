@@ -1,13 +1,10 @@
 /**
- * CalciumScan 3D Heart & Arterial Fly-Through Engine
- * Built with Three.js for procedural real-time 3D scrollytelling + AI Frame Sequence support.
+ * CalciumScan.com Hyper-Visual 3D Cardiac & Arterial Lumen Flythrough Engine
+ * Built with Three.js — Vibrant Cinematic Shaders, Luminous Artery Pulsing & Sparkling Calcium Plaque
  */
 class HeartJourneyRenderer {
   constructor() {
     this.canvas = document.getElementById('heart-canvas');
-    this.seqCanvas = document.getElementById('sequence-canvas');
-    this.mode = 'webgl'; // 'webgl' or 'sequence'
-    
     this.scrollProgress = 0;
     this.targetProgress = 0;
 
@@ -21,19 +18,15 @@ class HeartJourneyRenderer {
     this.arteryGroup = new THREE.Group();
     this.plaqueMeshes = [];
     this.bloodCells = [];
-    this.scanGrid = null;
+    this.arteryLights = [];
+    this.scanRings = [];
     this.clock = new THREE.Clock();
-
-    // Sequence Frame Loader
-    this.frames = [];
-    this.totalFrames = 150;
-    this.framesLoaded = 0;
   }
 
   init() {
     if (!this.canvas) return;
 
-    // 1. Setup Three.js Renderer
+    // 1. WebGL Renderer with High Precision & Bloom-friendly tone mapping
     this.renderer = new THREE.WebGLRenderer({
       canvas: this.canvas,
       antialias: true,
@@ -43,138 +36,154 @@ class HeartJourneyRenderer {
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.2;
+    this.renderer.toneMappingExposure = 1.4;
 
-    // 2. Setup Scene & Camera
+    // 2. Scene & Dynamic Perspective Camera
     this.scene = new THREE.Scene();
-    this.scene.fog = new THREE.FogExp2(0x05070d, 0.04);
+    this.scene.fog = new THREE.FogExp2(0x03060c, 0.035);
 
-    this.camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 100);
-    this.camera.position.set(0, 0, 8);
+    this.camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.1, 100);
+    this.camera.position.set(0, 0, 7.5);
 
-    // 3. Setup Lighting
-    this.setupLights();
+    // 3. Cinematic Multi-Point Lighting System
+    this.setupLighting();
 
-    // 4. Build Procedural 3D Anatomical Assets
-    this.build3DHeartAnatomy();
+    // 4. Build 3D Assets
+    this.buildLuminousHeart();
     this.buildArterialLumenTunnel();
-    this.buildCTScanHUD();
+    this.buildLaserCTScanEffects();
 
-    // 5. Setup Window Resize Handler
+    // 5. Window Resize Handler
     window.addEventListener('resize', () => this.onResize());
 
     // 6. Start Render Loop
     this.animate();
   }
 
-  setupLights() {
-    const ambientLight = new THREE.AmbientLight(0x1a2639, 1.5);
+  setupLighting() {
+    // Deep Ambient Glow
+    const ambientLight = new THREE.AmbientLight(0x0a192f, 2.0);
     this.scene.add(ambientLight);
 
-    // Key Light (Cyan CT Scanner Beam)
-    this.keyLight = new THREE.PointLight(0x00f2fe, 3, 20);
-    this.keyLight.position.set(4, 5, 6);
-    this.scene.add(this.keyLight);
+    // Dynamic Electric Cyan Key Light
+    this.cyanLight = new THREE.PointLight(0x00f2fe, 5, 25);
+    this.cyanLight.position.set(4, 4, 6);
+    this.scene.add(this.cyanLight);
 
-    // Fill Light (Crimson Arterial Glow)
-    this.fillLight = new THREE.PointLight(0xff2a5f, 3.5, 18);
-    this.fillLight.position.set(-4, -3, 3);
-    this.scene.add(this.fillLight);
+    // Arterial Crimson Neon Rim Light
+    this.rimLight = new THREE.PointLight(0xff0055, 6, 22);
+    this.rimLight.position.set(-4, -2, 4);
+    this.scene.add(this.rimLight);
 
-    // Gold Calcification Accent Light
-    this.goldLight = new THREE.PointLight(0xffd15c, 2.5, 12);
-    this.goldLight.position.set(0, 0, -5);
-    this.scene.add(this.goldLight);
+    // Golden Calcium Plaque Focus Light
+    this.goldPlaqueLight = new THREE.PointLight(0xffd700, 4, 15);
+    this.goldPlaqueLight.position.set(0, 0, -6);
+    this.scene.add(this.goldPlaqueLight);
+
+    // Directional Sunlight for specular sheen
+    const dirLight = new THREE.DirectionalLight(0xffffff, 1.2);
+    dirLight.position.set(2, 6, 5);
+    this.scene.add(dirLight);
   }
 
-  build3DHeartAnatomy() {
-    // 1. Organic Heart Body (Constructed from deformed spherical and lobed geometries)
-    const heartGeo = new THREE.SphereGeometry(1.6, 64, 64);
-    
-    // Anatomical deformation for ventricles and atria
+  buildLuminousHeart() {
+    // 1. High-Detail Anatomical Ventricle / Heart Body
+    const heartGeo = new THREE.SphereGeometry(1.65, 80, 80);
     const pos = heartGeo.attributes.position;
     for (let i = 0; i < pos.count; i++) {
       let x = pos.getX(i);
       let y = pos.getY(i);
       let z = pos.getZ(i);
 
-      // Taper the apex (bottom of heart)
+      // Anatomical ventricular elongation and apex taper
       if (y < 0) {
-        x *= (1 + y * 0.25);
-        z *= (1 + y * 0.25);
+        x *= (1 + y * 0.3);
+        z *= (1 + y * 0.3);
       }
-      // Left ventricle curvature
+      // Left ventricle prominence
       if (x < 0) {
-        y += Math.sin(x * 1.5) * 0.2;
+        y += Math.sin(x * 1.6) * 0.25;
       }
-      pos.setXYZ(i, x, y * 1.15, z * 0.85);
+      pos.setXYZ(i, x * 1.05, y * 1.18, z * 0.9);
     }
     heartGeo.computeVertexNormals();
 
-    const heartMat = new THREE.MeshStandardMaterial({
-      color: 0x9b111e,
-      roughness: 0.35,
-      metalness: 0.2,
-      emissive: 0x3d000a,
-      emissiveIntensity: 0.6,
-      wireframe: false
+    const heartMat = new THREE.MeshPhysicalMaterial({
+      color: 0x80081b,
+      roughness: 0.25,
+      metalness: 0.15,
+      clearcoat: 0.6,
+      clearcoatRoughness: 0.2,
+      emissive: 0x330008,
+      emissiveIntensity: 0.8
     });
 
     this.heartMesh = new THREE.Mesh(heartGeo, heartMat);
     this.heartGroup.add(this.heartMesh);
 
-    // 2. Aortic Arch & Major Vessels
+    // 2. Aortic Arch & Pulmonary Trunk (Vibrant ruby vessels)
     const aortaCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(0, 1.2, 0),
-      new THREE.Vector3(0.3, 2.0, -0.2),
-      new THREE.Vector3(0.9, 2.3, -0.4),
-      new THREE.Vector3(1.3, 1.7, -0.5),
-      new THREE.Vector3(1.4, 0.4, -0.6)
+      new THREE.Vector3(0, 1.3, 0),
+      new THREE.Vector3(0.35, 2.1, -0.2),
+      new THREE.Vector3(1.0, 2.35, -0.4),
+      new THREE.Vector3(1.4, 1.7, -0.5),
+      new THREE.Vector3(1.45, 0.4, -0.6)
     ]);
-    const aortaGeo = new THREE.TubeGeometry(aortaCurve, 40, 0.32, 16, false);
-    const aortaMat = new THREE.MeshStandardMaterial({
-      color: 0xba1327,
-      roughness: 0.3,
-      metalness: 0.1,
-      emissive: 0x47020b,
-      emissiveIntensity: 0.5
+    const aortaGeo = new THREE.TubeGeometry(aortaCurve, 50, 0.34, 20, false);
+    const aortaMat = new THREE.MeshPhysicalMaterial({
+      color: 0xa80d24,
+      roughness: 0.2,
+      metalness: 0.2,
+      clearcoat: 0.8,
+      emissive: 0x4d000f,
+      emissiveIntensity: 0.7
     });
     this.aortaMesh = new THREE.Mesh(aortaGeo, aortaMat);
     this.heartGroup.add(this.aortaMesh);
 
-    // 3. Coronary Artery Branches on Surface (Left Anterior Descending - LAD)
+    // 3. Glowing Left Anterior Descending (LAD) & Coronary Network
     const ladCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(0.2, 1.1, 0.7),
-      new THREE.Vector3(0.4, 0.5, 1.1),
-      new THREE.Vector3(0.3, -0.2, 1.2),
-      new THREE.Vector3(0.1, -0.9, 1.0),
-      new THREE.Vector3(0.0, -1.5, 0.6)
+      new THREE.Vector3(0.2, 1.2, 0.75),
+      new THREE.Vector3(0.45, 0.6, 1.18),
+      new THREE.Vector3(0.35, -0.15, 1.28),
+      new THREE.Vector3(0.12, -0.85, 1.08),
+      new THREE.Vector3(0.02, -1.45, 0.65)
     ]);
-    const ladGeo = new THREE.TubeGeometry(ladCurve, 50, 0.08, 12, false);
+    const ladGeo = new THREE.TubeGeometry(ladCurve, 60, 0.09, 16, false);
     const ladMat = new THREE.MeshStandardMaterial({
-      color: 0xff3366,
-      emissive: 0xff0044,
-      emissiveIntensity: 1.2,
-      roughness: 0.2
+      color: 0xff0055,
+      emissive: 0xff0055,
+      emissiveIntensity: 2.2,
+      roughness: 0.1
     });
     this.ladMesh = new THREE.Mesh(ladGeo, ladMat);
     this.heartGroup.add(this.ladMesh);
 
-    // 4. Floating Atmospheric Bio-Particles
+    // Branching Diagonal Arteries
+    const branch1Curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0.45, 0.6, 1.18),
+      new THREE.Vector3(0.9, 0.2, 0.95),
+      new THREE.Vector3(1.2, -0.4, 0.6)
+    ]);
+    const branch1Geo = new THREE.TubeGeometry(branch1Curve, 30, 0.05, 12, false);
+    const branch1Mesh = new THREE.Mesh(branch1Geo, ladMat);
+    this.heartGroup.add(branch1Mesh);
+
+    // 4. Volumetric Bioluminescent Space Particles
     const particleGeo = new THREE.BufferGeometry();
-    const particleCount = 350;
-    const pCoords = new Float32Array(particleCount * 3);
-    for (let i = 0; i < particleCount * 3; i += 3) {
-      pCoords[i] = (Math.random() - 0.5) * 12;
-      pCoords[i + 1] = (Math.random() - 0.5) * 12;
-      pCoords[i + 2] = (Math.random() - 0.5) * 12;
+    const count = 450;
+    const pCoords = new Float32Array(count * 3);
+    for (let i = 0; i < count * 3; i += 3) {
+      pCoords[i] = (Math.random() - 0.5) * 14;
+      pCoords[i + 1] = (Math.random() - 0.5) * 14;
+      pCoords[i + 2] = (Math.random() - 0.5) * 14;
     }
     particleGeo.setAttribute('position', new THREE.BufferAttribute(pCoords, 3));
     const particleMat = new THREE.PointsMaterial({
       color: 0x00f2fe,
-      size: 0.04,
+      size: 0.045,
       transparent: true,
-      opacity: 0.6,
+      opacity: 0.75,
       blending: THREE.AdditiveBlending
     });
     this.particles = new THREE.Points(particleGeo, particleMat);
@@ -184,83 +193,86 @@ class HeartJourneyRenderer {
   }
 
   buildArterialLumenTunnel() {
-    // 3D Curved Tubular Tunnel simulating the interior of the coronary artery
+    // 3D Curved Tubular Tunnel (Interior of coronary artery)
     const tunnelCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(0.3, -0.2, 1.2),
+      new THREE.Vector3(0.35, -0.15, 1.28),
       new THREE.Vector3(0.2, -0.3, -1.0),
       new THREE.Vector3(0.0, -0.1, -4.0),
-      new THREE.Vector3(-0.3, 0.2, -7.0),
+      new THREE.Vector3(-0.35, 0.2, -7.0),
       new THREE.Vector3(0.1, -0.2, -10.0),
-      new THREE.Vector3(0.0, 0.0, -14.0)
+      new THREE.Vector3(0.0, 0.0, -14.5)
     ]);
 
-    const tunnelGeo = new THREE.TubeGeometry(tunnelCurve, 120, 0.75, 24, false);
-    
-    // Invert faces so we render the INSIDE of the tube
-    const tunnelMat = new THREE.MeshStandardMaterial({
-      color: 0x5a0b15,
-      roughness: 0.45,
-      metalness: 0.1,
+    const tunnelGeo = new THREE.TubeGeometry(tunnelCurve, 140, 0.82, 32, false);
+    const tunnelMat = new THREE.MeshPhysicalMaterial({
+      color: 0x6e0d1c,
+      roughness: 0.3,
+      metalness: 0.2,
       side: THREE.BackSide,
-      emissive: 0x240206,
-      emissiveIntensity: 0.4
+      emissive: 0x33000b,
+      emissiveIntensity: 0.6,
+      clearcoat: 0.5
     });
 
     this.arteryTunnel = new THREE.Mesh(tunnelGeo, tunnelMat);
     this.arteryGroup.add(this.arteryTunnel);
 
-    // Calcified Plaque Buildup Deposits (Glowing white/gold minerals inside vessel walls)
-    const plaquePositions = [
-      { x: 0.25, y: -0.15, z: -4.5, scale: 0.22, agatston: 140 },
-      { x: -0.28, y: 0.18, z: -6.8, scale: 0.28, agatston: 280 },
-      { x: 0.15, y: -0.25, z: -8.5, scale: 0.35, agatston: 410 },
-      { x: -0.20, y: -0.10, z: -9.8, scale: 0.20, agatston: 95 }
+    // Glowing Crystalline Calcified Plaque Clusters (Agatston Deposits)
+    const plaqueData = [
+      { x: 0.28, y: -0.18, z: -4.5, scale: 0.26, score: 140 },
+      { x: -0.32, y: 0.20, z: -6.8, scale: 0.32, score: 280 },
+      { x: 0.18, y: -0.28, z: -8.8, scale: 0.38, score: 410 },
+      { x: -0.22, y: -0.12, z: -10.2, scale: 0.24, score: 95 }
     ];
 
-    plaquePositions.forEach((p, idx) => {
-      const plaqueGeo = new THREE.DodecahedronGeometry(p.scale, 2);
+    plaqueData.forEach((p) => {
+      // Crystalline multi-faceted mineral geometry
+      const plaqueGeo = new THREE.IcosahedronGeometry(p.scale, 1);
       const plaqueMat = new THREE.MeshStandardMaterial({
         color: 0xffffff,
-        roughness: 0.2,
-        metalness: 0.8,
-        emissive: 0xffd15c,
-        emissiveIntensity: 1.5
+        roughness: 0.15,
+        metalness: 0.9,
+        emissive: 0xffd700,
+        emissiveIntensity: 2.0
       });
       const mesh = new THREE.Mesh(plaqueGeo, plaqueMat);
       mesh.position.set(p.x, p.y, p.z);
-      mesh.userData = { agatston: p.agatston, originalScale: p.scale };
+      mesh.userData = { score: p.score, baseScale: p.scale };
       this.plaqueMeshes.push(mesh);
       this.arteryGroup.add(mesh);
 
-      // Add a concentric CT Scan Target Ring around the plaque
+      // Holographic Neon CT Target Crosshair Ring
       const ringGeo = new THREE.RingGeometry(p.scale * 1.3, p.scale * 1.5, 32);
       const ringMat = new THREE.MeshBasicMaterial({
         color: 0x00f2fe,
         side: THREE.DoubleSide,
         transparent: true,
-        opacity: 0.7
+        opacity: 0.85
       });
-      const ringMesh = new THREE.Mesh(ringGeo, ringMat);
-      ringMesh.position.set(p.x, p.y, p.z + 0.05);
-      ringMesh.rotation.x = Math.PI / 2;
-      this.arteryGroup.add(ringMesh);
+      const ring = new THREE.Mesh(ringGeo, ringMat);
+      ring.position.set(p.x, p.y, p.z + 0.05);
+      ring.rotation.x = Math.PI / 2;
+      this.scanRings.push(ring);
+      this.arteryGroup.add(ring);
     });
 
-    // Floating Red Blood Cells (Biconcave Discs inside the artery)
-    const rbcGeo = new THREE.CylinderGeometry(0.08, 0.08, 0.025, 16);
-    const rbcMat = new THREE.MeshStandardMaterial({
-      color: 0xcc1122,
-      roughness: 0.2,
-      metalness: 0.1,
-      emissive: 0x550009
+    // Floating Red Blood Cells (Erythrocytes)
+    const rbcGeo = new THREE.CylinderGeometry(0.09, 0.09, 0.03, 16);
+    const rbcMat = new THREE.MeshPhysicalMaterial({
+      color: 0xdd1122,
+      roughness: 0.15,
+      metalness: 0.2,
+      clearcoat: 0.9,
+      emissive: 0x66000c,
+      emissiveIntensity: 0.5
     });
 
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 50; i++) {
       const rbc = new THREE.Mesh(rbcGeo, rbcMat);
       rbc.position.set(
-        (Math.random() - 0.5) * 0.6,
-        (Math.random() - 0.5) * 0.6,
-        -1 - Math.random() * 12
+        (Math.random() - 0.5) * 0.7,
+        (Math.random() - 0.5) * 0.7,
+        -1.5 - Math.random() * 12
       );
       rbc.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, 0);
       this.bloodCells.push(rbc);
@@ -270,99 +282,120 @@ class HeartJourneyRenderer {
     this.scene.add(this.arteryGroup);
   }
 
-  buildCTScanHUD() {
-    // 3D Laser Crosshair Grid Slice Plane
-    const gridHelper = new THREE.GridHelper(6, 12, 0x00f2fe, 0x004466);
-    gridHelper.position.set(0, 0, 0);
-    gridHelper.rotation.x = Math.PI / 2;
-    gridHelper.material.transparent = true;
-    gridHelper.material.opacity = 0.15;
-    this.scanGrid = gridHelper;
-    this.scene.add(gridHelper);
+  buildLaserCTScanEffects() {
+    // Concentric Neon Laser Scanner Slice Rings
+    const ringGeo = new THREE.RingGeometry(2.2, 2.25, 64);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0x00f2fe,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.35
+    });
+    this.ctScanSlice = new THREE.Mesh(ringGeo, ringMat);
+    this.ctScanSlice.position.set(0, 0, 0);
+    this.scene.add(this.ctScanSlice);
   }
 
-  setScrollProgress(progress) {
-    this.targetProgress = Math.max(0, Math.min(1, progress));
+  setScrollProgress(p) {
+    this.targetProgress = Math.max(0, Math.min(1, p));
   }
 
   updateCameraFlyThrough(delta) {
-    // Smooth dampening towards target scroll progress
-    this.scrollProgress += (this.targetProgress - this.scrollProgress) * 0.08;
+    // Ultra smooth interpolation
+    this.scrollProgress += (this.targetProgress - this.scrollProgress) * 0.085;
     const p = this.scrollProgress;
-
-    // Cardiac Pulse (Beating Heart animation)
     const time = this.clock.getElapsedTime();
-    const pulseFactor = 1.0 + Math.sin(time * 5.0) * 0.035 * (1 - p * 0.7);
-    if (this.heartMesh) {
-      this.heartMesh.scale.set(pulseFactor, pulseFactor, pulseFactor);
+
+    // Cardiac Pulse (Realistic Lub-Dub pulse motion)
+    const beatPhase = (time * 1.3) % 1.0;
+    let cardiacScale = 1.0;
+    if (beatPhase < 0.15) {
+      cardiacScale = 1.0 + Math.sin(beatPhase / 0.15 * Math.PI) * 0.045;
+    } else if (beatPhase >= 0.20 && beatPhase < 0.35) {
+      cardiacScale = 1.0 + Math.sin((beatPhase - 0.20) / 0.15 * Math.PI) * 0.025;
     }
 
-    // SCENE PHASES CAMERA CHOREOGRAPHY
+    if (this.heartMesh) {
+      this.heartMesh.scale.set(cardiacScale, cardiacScale, cardiacScale);
+    }
+
+    // Dynamic LAD Artery Blood Flow Pulse (Glowing emissive wave)
+    if (this.ladMesh) {
+      this.ladMesh.material.emissiveIntensity = 1.8 + Math.sin(time * 6.0) * 0.9;
+    }
+
+    // CT Scan Laser Plane sweep
+    if (this.ctScanSlice) {
+      this.ctScanSlice.position.y = Math.sin(time * 1.5) * 1.5;
+      this.ctScanSlice.rotation.z += 0.01;
+    }
+
+    // CAMERA CHOREOGRAPHY
     if (p < 0.25) {
-      // Phase 1: Macro Heart view (Rotate around anatomical heart)
+      // Stage 1: Macro Heart Anatomy View (360 Orbit)
       const stageP = p / 0.25;
-      this.camera.position.x = Math.sin(stageP * 0.8) * 3;
-      this.camera.position.y = 0.2 + stageP * 0.3;
-      this.camera.position.z = 7.5 - stageP * 3.5;
+      this.camera.position.x = Math.sin(stageP * 0.9) * 2.8;
+      this.camera.position.y = 0.2 + stageP * 0.2;
+      this.camera.position.z = 7.5 - stageP * 3.6;
       this.camera.lookAt(0, 0, 0);
 
-      this.heartGroup.position.set(0, 0, 0);
-      this.heartGroup.rotation.y = time * 0.2 + stageP * 0.5;
-      this.arteryGroup.visible = true;
-      if (this.scanGrid) this.scanGrid.material.opacity = 0.15;
+      this.heartGroup.rotation.y = time * 0.18 + stageP * 0.6;
+      this.cyanLight.intensity = 5;
+      this.rimLight.intensity = 6;
 
-    } else if (p < 0.60) {
-      // Phase 2: Diving towards the LAD Coronary Artery
-      const stageP = (p - 0.25) / 0.35;
-      this.heartGroup.rotation.y = 0.5 * (1 - stageP);
+    } else if (p < 0.58) {
+      // Stage 2: Diving into LAD Coronary Artery Branch
+      const stageP = (p - 0.25) / 0.33;
+      this.heartGroup.rotation.y = 0.6 * (1 - stageP);
 
-      // Camera swoops down to surface artery entry point
-      this.camera.position.x = THREE.MathUtils.lerp(1.2, 0.3, stageP);
-      this.camera.position.y = THREE.MathUtils.lerp(0.5, -0.2, stageP);
-      this.camera.position.z = THREE.MathUtils.lerp(4.0, 1.1, stageP);
-      this.camera.lookAt(0.3, -0.2, 1.2 - stageP * 2.0);
+      this.camera.position.x = THREE.MathUtils.lerp(1.2, 0.35, stageP);
+      this.camera.position.y = THREE.MathUtils.lerp(0.4, -0.15, stageP);
+      this.camera.position.z = THREE.MathUtils.lerp(3.9, 1.28, stageP);
+      this.camera.lookAt(0.35, -0.15, 1.28 - stageP * 2.0);
 
-      if (this.scanGrid) this.scanGrid.material.opacity = 0.3 + stageP * 0.3;
+      this.cyanLight.intensity = 6;
 
-    } else if (p < 0.90) {
-      // Phase 3: Plunging Deep Inside the Arterial Lumen (Plaque Inspection)
-      const stageP = (p - 0.60) / 0.30;
-      
-      // Camera travels through internal tunnel coordinates: z = 1.0 -> -11.0
-      const currentZ = THREE.MathUtils.lerp(1.0, -11.0, stageP);
+    } else if (p < 0.88) {
+      // Stage 3: Inside Arterial Lumen (Calcified Plaque & Agatston Detection)
+      const stageP = (p - 0.58) / 0.30;
+      const currentZ = THREE.MathUtils.lerp(1.28, -11.0, stageP);
+
       this.camera.position.set(
-        Math.sin(stageP * Math.PI * 2) * 0.15,
-        Math.cos(stageP * Math.PI) * 0.1,
+        Math.sin(stageP * Math.PI * 2) * 0.12,
+        Math.cos(stageP * Math.PI) * 0.08,
         currentZ
       );
-      this.camera.lookAt(0, 0, currentZ - 2.5);
+      this.camera.lookAt(0, 0, currentZ - 2.8);
 
-      // Shimmer Plaque deposits
+      // Light up Plaque Minerals & Spin CT target rings
       this.plaqueMeshes.forEach((mesh, idx) => {
-        mesh.rotation.y += 0.02;
+        mesh.rotation.x += 0.02;
+        mesh.rotation.y += 0.025;
         const dist = Math.abs(mesh.position.z - currentZ);
-        if (dist < 1.5) {
-          mesh.material.emissiveIntensity = 2.5 + Math.sin(time * 10) * 0.8;
-          mesh.scale.setScalar(mesh.userData.originalScale * 1.15);
+        if (dist < 1.8) {
+          mesh.material.emissiveIntensity = 3.5 + Math.sin(time * 8.0) * 1.2;
+          mesh.scale.setScalar(mesh.userData.baseScale * 1.2);
         } else {
-          mesh.material.emissiveIntensity = 1.0;
-          mesh.scale.setScalar(mesh.userData.originalScale);
+          mesh.material.emissiveIntensity = 1.2;
+          mesh.scale.setScalar(mesh.userData.baseScale);
         }
       });
 
-      // Move Blood Cells
-      this.bloodCells.forEach((rbc) => {
-        rbc.rotation.x += 0.02;
-        rbc.rotation.y += 0.015;
+      this.scanRings.forEach((ring) => {
+        ring.rotation.z += 0.03;
       });
 
-      if (this.scanGrid) this.scanGrid.position.z = currentZ - 1.0;
+      // Flow Red Blood Cells
+      this.bloodCells.forEach((rbc) => {
+        rbc.rotation.x += 0.015;
+        rbc.rotation.y += 0.02;
+      });
 
     } else {
-      // Phase 4: Exiting vessel to clean portal & scheduling
-      const stageP = (p - 0.90) / 0.10;
-      this.camera.position.z = THREE.MathUtils.lerp(-11.0, -14.5, stageP);
-      this.camera.position.y = THREE.MathUtils.lerp(0.0, 0.4, stageP);
+      // Stage 4 & 5: Emerging into Clinical Booking Portal
+      const stageP = (p - 0.88) / 0.12;
+      this.camera.position.z = THREE.MathUtils.lerp(-11.0, -15.0, stageP);
+      this.camera.position.y = THREE.MathUtils.lerp(0.0, 0.3, stageP);
       this.camera.lookAt(0, 0, -20);
     }
   }
@@ -377,11 +410,8 @@ class HeartJourneyRenderer {
   animate() {
     requestAnimationFrame(() => this.animate());
     const delta = this.clock.getDelta();
-
-    if (this.mode === 'webgl') {
-      this.updateCameraFlyThrough(delta);
-      this.renderer.render(this.scene, this.camera);
-    }
+    this.updateCameraFlyThrough(delta);
+    this.renderer.render(this.scene, this.camera);
   }
 }
 

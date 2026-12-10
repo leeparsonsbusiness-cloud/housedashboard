@@ -1,5 +1,5 @@
 /**
- * CalciumScan GSAP ScrollTrigger & Scrollytelling Choreography
+ * CalciumScan GSAP ScrollTrigger & Scrollytelling Engine
  */
 class ScrollytellingEngine {
   constructor() {
@@ -31,7 +31,6 @@ class ScrollytellingEngine {
 
     gsap.registerPlugin(ScrollTrigger);
 
-    // Setup main scroll trigger timeline on the scroll track
     ScrollTrigger.create({
       trigger: '#scrolly-container',
       start: 'top top',
@@ -40,21 +39,18 @@ class ScrollytellingEngine {
       onUpdate: (self) => {
         const progress = self.progress;
         
-        // Pass progress to 3D Heart Renderer
         if (window.heartJourney) {
           window.heartJourney.setScrollProgress(progress);
         }
 
-        // Update HUD & Cards
         this.updateHUD(progress);
         this.updateActiveCard(progress);
         this.updateNavSteps(progress);
       }
     });
 
-    // Navigation Jump Click Handlers
     this.navStepBtns.forEach((btn) => {
-      btn.addEventListener('click', (e) => {
+      btn.addEventListener('click', () => {
         const target = btn.getAttribute('data-target');
         let targetRatio = 0.05;
         if (target === 'stage-2') targetRatio = 0.35;
@@ -70,12 +66,10 @@ class ScrollytellingEngine {
       });
     });
 
-    // Start Live ECG Waveform Loop
     this.startECGMonitor();
   }
 
   updateActiveCard(p) {
-    // Hide scroll hint once user starts scrolling
     if (p > 0.04 && this.scrollHint) {
       this.scrollHint.style.opacity = '0';
       this.scrollHint.style.pointerEvents = 'none';
@@ -83,25 +77,25 @@ class ScrollytellingEngine {
       this.scrollHint.style.opacity = '1';
     }
 
-    // Card 1: 0% - 22%
-    if (p >= 0 && p < 0.22) {
+    // Card 1: 0% - 24%
+    if (p >= 0 && p < 0.24) {
       this.setCardState(0);
     } 
-    // Card 2: 25% - 50%
-    else if (p >= 0.25 && p < 0.52) {
+    // Card 2: 26% - 54%
+    else if (p >= 0.26 && p < 0.54) {
       this.setCardState(1);
     } 
-    // Card 3: 54% - 74%
-    else if (p >= 0.54 && p < 0.76) {
+    // Card 3: 56% - 78%
+    else if (p >= 0.56 && p < 0.78) {
       this.setCardState(2);
     } 
-    // Card 4: 78% - 94%
-    else if (p >= 0.78 && p < 0.95) {
+    // Card 4: 80% - 94%
+    else if (p >= 0.80 && p < 0.94) {
       this.setCardState(3);
     } 
     // Transitioning to Booking Page (95%+)
     else {
-      this.setCardState(-1); // all inactive
+      this.setCardState(-1);
     }
   }
 
@@ -119,46 +113,44 @@ class ScrollytellingEngine {
   }
 
   updateHUD(p) {
-    // 1. Scroll percentage and bar
     const percentInt = Math.round(p * 100);
     if (this.hudScrollPercent) this.hudScrollPercent.textContent = `${percentInt}%`;
     if (this.hudScrollFill) this.hudScrollFill.style.height = `${percentInt}%`;
 
-    // 2. Depth Gauge & Agatston Score Readout
     if (p < 0.25) {
       if (this.hudDepth) this.hudDepth.textContent = '0.0 mm (MACRO ANATOMY)';
-      if (this.hudBpm) this.hudBpm.textContent = '68';
+      if (this.hudBpm) this.hudBpm.textContent = '68 BPM';
       if (this.hudScore) {
-        this.hudScore.textContent = 'SCANNING HEART SURFACE...';
+        this.hudScore.textContent = 'MONITORING 3D HEART...';
         this.hudScore.className = 'font-bold text-brand-cyan';
       }
       if (window.heartSound) window.heartSound.setBpm(68);
-    } else if (p < 0.60) {
-      const depthVal = ((p - 0.25) / 0.35 * 4.5).toFixed(1);
-      if (this.hudDepth) this.hudDepth.textContent = `${depthVal} mm (LAD CORONARY)`;
-      if (this.hudBpm) this.hudBpm.textContent = '74';
+    } else if (p < 0.58) {
+      const depthVal = ((p - 0.25) / 0.33 * 4.5).toFixed(1);
+      if (this.hudDepth) this.hudDepth.textContent = `${depthVal} mm (LAD ARTERY)`;
+      if (this.hudBpm) this.hudBpm.textContent = '74 BPM';
       if (this.hudScore) {
-        this.hudScore.textContent = 'ANALYZING ARTERIAL WALLS...';
+        this.hudScore.textContent = '3-D CT ANGIOGRAM SCANNING...';
         this.hudScore.className = 'font-bold text-brand-cyan';
       }
       if (window.heartSound) window.heartSound.setBpm(74);
-    } else if (p < 0.90) {
-      const depthVal = (4.5 + (p - 0.60) / 0.30 * 8.0).toFixed(1);
-      if (this.hudDepth) this.hudDepth.textContent = `${depthVal} mm (LUMEN CALCIFICATION)`;
-      if (this.hudBpm) this.hudBpm.textContent = '82';
+    } else if (p < 0.88) {
+      const depthVal = (4.5 + (p - 0.58) / 0.30 * 8.0).toFixed(1);
+      if (this.hudDepth) this.hudDepth.textContent = `${depthVal} mm (CALCIFIED PLAQUE)`;
+      if (this.hudBpm) this.hudBpm.textContent = '80 BPM';
       if (this.hudScore) {
-        this.hudScore.textContent = 'CALCIUM DETECTED (AGATSTON: 140-280)';
+        this.hudScore.textContent = 'CAC CALCIUM DETECTED (AGATSTON)';
         this.hudScore.className = 'font-bold text-brand-amber animate-pulse';
       }
-      if (window.heartSound) window.heartSound.setBpm(82);
+      if (window.heartSound) window.heartSound.setBpm(80);
     } else {
-      if (this.hudDepth) this.hudDepth.textContent = '14.0 mm (CLINICAL PORTAL)';
-      if (this.hudBpm) this.hudBpm.textContent = '64';
+      if (this.hudDepth) this.hudDepth.textContent = '14.0 mm (CONSULTATION PORTAL)';
+      if (this.hudBpm) this.hudBpm.textContent = '66 BPM';
       if (this.hudScore) {
-        this.hudScore.textContent = 'DESTINATION: DIRECT SCHEDULING';
+        this.hudScore.textContent = 'DESTINATION: REQUEST APPOINTMENT';
         this.hudScore.className = 'font-bold text-brand-emerald';
       }
-      if (window.heartSound) window.heartSound.setBpm(64);
+      if (window.heartSound) window.heartSound.setBpm(66);
     }
   }
 
@@ -166,8 +158,8 @@ class ScrollytellingEngine {
     this.navStepBtns.forEach((btn, idx) => {
       let isActive = false;
       if (idx === 0 && p < 0.25) isActive = true;
-      if (idx === 1 && p >= 0.25 && p < 0.60) isActive = true;
-      if (idx === 2 && p >= 0.60 && p < 0.80) isActive = true;
+      if (idx === 1 && p >= 0.25 && p < 0.58) isActive = true;
+      if (idx === 2 && p >= 0.58 && p < 0.80) isActive = true;
       if (idx === 3 && p >= 0.80 && p < 0.95) isActive = true;
 
       if (isActive) {
@@ -189,19 +181,19 @@ class ScrollytellingEngine {
       requestAnimationFrame(draw);
       ctx.clearRect(0, 0, w, h);
 
-      // Subtle grid
+      // Grid
       ctx.strokeStyle = 'rgba(0, 242, 254, 0.15)';
       ctx.lineWidth = 0.5;
       ctx.beginPath();
-      for (let x = 0; x < w; x += 15) {
+      for (let x = 0; x < w; x += 12) {
         ctx.moveTo(x, 0); ctx.lineTo(x, h);
       }
-      for (let y = 0; y < h; y += 10) {
+      for (let y = 0; y < h; y += 8) {
         ctx.moveTo(0, y); ctx.lineTo(w, y);
       }
       ctx.stroke();
 
-      // ECG Waveform Path
+      // ECG Wave
       ctx.strokeStyle = '#00f2fe';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
@@ -212,25 +204,16 @@ class ScrollytellingEngine {
         const t = (x + this.ecgOffset) % 100;
         let y = h / 2;
 
-        // P Wave
         if (t > 20 && t < 30) {
-          y -= Math.sin((t - 20) / 10 * Math.PI) * 3;
-        }
-        // Q Wave
-        else if (t >= 35 && t < 38) {
+          y -= Math.sin((t - 20) / 10 * Math.PI) * 2.5;
+        } else if (t >= 35 && t < 38) {
           y += 2;
-        }
-        // R Spike
-        else if (t >= 38 && t < 44) {
-          y -= 11;
-        }
-        // S Wave
-        else if (t >= 44 && t < 48) {
-          y += 4;
-        }
-        // T Wave
-        else if (t > 55 && t < 70) {
-          y -= Math.sin((t - 55) / 15 * Math.PI) * 4.5;
+        } else if (t >= 38 && t < 44) {
+          y -= 9;
+        } else if (t >= 44 && t < 48) {
+          y += 3;
+        } else if (t > 55 && t < 70) {
+          y -= Math.sin((t - 55) / 15 * Math.PI) * 3.5;
         }
 
         if (x === 0) ctx.moveTo(x, y);

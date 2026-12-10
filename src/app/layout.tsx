@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
 import "./globals.css";
 import { Toaster } from "sonner";
@@ -6,8 +6,33 @@ import { Toaster } from "sonner";
 const inter = Inter({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "Co-Living Management Command Center | Multi-Property",
-  description: "Enterprise multi-property co-living command center with RBAC, 1-tap payment logger, OSINT screening engine, and auto-responder.",
+  title: "Bohemian Oasis Lodge Management",
+  description:
+    "Bohemian Oasis multi-property lodge command center — properties, leads pipeline, payment ledger, and maintenance.",
+  applicationName: "Bohemian Oasis",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "black-translucent",
+    title: "Bohemian Oasis",
+  },
+  formatDetection: {
+    telephone: false,
+  },
+  other: {
+    "mobile-web-app-capable": "yes",
+    "apple-mobile-web-app-capable": "yes",
+    "apple-mobile-web-app-status-bar-style": "black-translucent",
+    "apple-mobile-web-app-title": "Bohemian Oasis",
+  },
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  maximumScale: 1,
+  viewportFit: "cover",
+  themeColor: "#0c0a09",
+  colorScheme: "dark",
 };
 
 export default function RootLayout({
@@ -17,7 +42,9 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className="dark">
-      <body className={`${inter.className} min-h-screen bg-slate-950 text-slate-50 antialiased`}>
+      <body
+        className={`${inter.className} min-h-screen min-h-[100dvh] bg-[var(--bo-bg)] text-[var(--bo-text)] antialiased overscroll-none`}
+      >
         {children}
         <Toaster
           position="top-right"

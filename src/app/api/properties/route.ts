@@ -48,7 +48,11 @@ export async function GET(req: NextRequest) {
     const enriched = properties.map((prop) => {
       const allTenants = prop.rooms.flatMap((r) => r.tenants);
       const activeTenantsCount = allTenants.filter((t) => t.status === "ACTIVE").length;
-      const noticeGivenCount = allTenants.filter((t) => t.status === "NOTICE_GIVEN").length;
+      // Count by room status so Notice Given rooms (e.g. Victory Room 6) are not
+      // double-counted as Occupied and are not missed when tenants stay ACTIVE.
+      const occupiedCount = prop.rooms.filter((r) => r.status === "OCCUPIED").length;
+      const vacantCount = prop.rooms.filter((r) => r.status === "VACANT").length;
+      const noticeGivenCount = prop.rooms.filter((r) => r.status === "NOTICE_GIVEN").length;
       const totalPotentialRent = prop.rooms.reduce((acc, r) => acc + r.monthlyRent, 0);
       const totalCollectedRent = prop.paymentTransactions
         .filter((p) => p.status === "PAID" || p.status === "MATCHED")
@@ -59,11 +63,14 @@ export async function GET(req: NextRequest) {
         stats: {
           totalRooms: prop.rooms.length,
           totalTenants: allTenants.length,
-          occupiedCount: prop.rooms.filter((r) => r.status === "OCCUPIED").length,
-          vacantCount: prop.rooms.filter((r) => r.status === "VACANT").length,
+          occupiedCount,
+          vacantCount,
           noticeGivenCount,
           activeTenantsCount,
-          occupancyRate: prop.rooms.length > 0 ? Math.round(((prop.rooms.length - prop.rooms.filter((r) => r.status === "VACANT").length) / prop.rooms.length) * 100) : 100,
+          occupancyRate:
+            prop.rooms.length > 0
+              ? Math.round(((occupiedCount + noticeGivenCount) / prop.rooms.length) * 100)
+              : 100,
           totalPotentialRent,
           totalCollectedRent,
         },

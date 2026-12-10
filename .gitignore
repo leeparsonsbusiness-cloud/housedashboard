@@ -17,8 +17,9 @@
 # SQLite database files (optional - comment out if you want initial schema committed)
 prisma/*.db-journal
 
-# Environment variables
+# Environment variables / secrets (never commit)
 .env*.local
+.env.local
 .env
 
 # Vercel

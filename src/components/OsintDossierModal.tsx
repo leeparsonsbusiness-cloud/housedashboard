@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { formatDate } from "@/lib/utils";
 import { toast } from "sonner";
+import { postSheetAction } from "@/lib/sheetsApi";
 
 interface OsintDossierModalProps {
   isOpen: boolean;
@@ -45,7 +46,32 @@ export const OsintDossierModal: React.FC<OsintDossierModalProps> = ({
   const isClear = lead.osintStatus === "CLEAR";
 
   const handleAction = async (newStatus: string) => {
+    const SHEET_STATUS: Record<string, string> = {
+      LEADS: "New Lead",
+      NEW_LEAD: "New Lead",
+      RUNNING_BACKGROUND_CHECK: "Running Background",
+      RUNNING_BACKGROUND: "Running Background",
+      WAITING_TOUR_SCHEDULE: "Waiting to Schedule",
+      WAITING_TO_SCHEDULE: "Waiting to Schedule",
+      TOUR_SCHEDULED: "Tour Scheduled",
+      APPROVED: "Approved",
+      DENIED: "Denied",
+    };
     try {
+      // Live Google Sheet leads use rowNumber + text/plain POST (skip CORS preflight)
+      if (lead.rowNumber) {
+        const sheetStatus = SHEET_STATUS[newStatus] || "New Lead";
+        await postSheetAction({
+          action: "updateLead",
+          rowNumber: lead.rowNumber,
+          status: sheetStatus,
+        });
+        toast.success(`Applicant ${lead.name} moved to ${sheetStatus}`);
+        if (onStatusUpdate) onStatusUpdate(lead.id, newStatus);
+        onClose();
+        return;
+      }
+
       const res = await fetch("/api/leads", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },

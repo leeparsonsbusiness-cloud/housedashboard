@@ -1,16 +1,18 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   FileSpreadsheet,
   Upload,
   Download,
-  CheckCircle2,
-  AlertTriangle,
   X,
-  FileText,
 } from "lucide-react";
 import { toast } from "sonner";
+import {
+  csvRowToTenantPayload,
+  parseCsvText,
+  postSheetAction,
+} from "@/lib/sheetsApi";
 
 interface CsvImportModalProps {
   isOpen: boolean;
@@ -18,11 +20,11 @@ interface CsvImportModalProps {
   onSuccess: () => void;
 }
 
-const SAMPLE_CSV = `house,roomNumber,name,phone,email,monthlyRent,moveInDate,paid,notes,emergencyContact
-VICTORY Valley Lodge,Room 1,Marcus Vance,(818) 555-0192,m.vance@mediaworks.la,1150,2025-10-01,Paid,Quiet resident,Parents (818) 555-0199
-VICTORY Valley Lodge,Room 2,Elena Rostova,(818) 555-0144,elena.r@animstudio.com,975,2025-11-01,Paid,Studio artist,Sibling (818) 555-0111
-WEST's Bohemian USC Mansion,Room 1,Zachary Thorne,(818) 555-1102,zthorne@filmedit.la,1200,2026-01-15,Paid,Film editor,Father (818) 555-2233
-WEST's Bohemian USC Mansion,Room 2,Brooke Adams,(818) 555-1144,badams@studiomedia.com,1050,2026-02-01,Not Paid,Coordinator,Emergency (818) 555-4455`;
+const SAMPLE_CSV = `Property,Room,Resident Name,Phone,Email,Monthly Rent,Move-In Date,Status,Confidential Notes,Emergency Contact
+VICTORY Valley Lodge,Room 1,Marcus Vance,(818) 555-0192,m.vance@mediaworks.la,1150,2025-10-01,Active,Quiet resident,Parents (818) 555-0199
+VICTORY Valley Lodge,Room 2,Elena Rostova,(818) 555-0144,elena.r@animstudio.com,975,2025-11-01,Active,Studio artist,Sibling (818) 555-0111
+WEST's Bohemian USC Mansion,Room 1,Zachary Thorne,(818) 555-1102,zthorne@filmedit.la,1200,2026-01-15,Active,Film editor,Father (818) 555-2233
+WEST's Bohemian USC Mansion,Room 2,Brooke Adams,(818) 555-1144,badams@studiomedia.com,1050,2026-02-01,Active,Coordinator,Emergency (818) 555-4455`;
 
 export const CsvImportModal: React.FC<CsvImportModalProps> = ({
   isOpen,
@@ -31,8 +33,18 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
 }) => {
   const [csvText, setCsvText] = useState("");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [replaceExisting, setReplaceExisting] = useState(false);
+  const [fileText, setFileText] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const sourceText = fileText.trim() || csvText.trim();
+  const previewRows = useMemo(() => {
+    if (!sourceText) return [] as Record<string, unknown>[];
+    try {
+      return parseCsvText(sourceText).map(csvRowToTenantPayload);
+    } catch {
+      return [];
+    }
+  }, [sourceText]);
 
   if (!isOpen) return null;
 
@@ -48,48 +60,39 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
     toast.success("CSV Template downloaded.");
   };
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files[0]) {
-      setSelectedFile(e.target.files[0]);
-    }
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setSelectedFile(file);
+    const text = await file.text();
+    setFileText(text);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedFile && !csvText.trim()) {
+    if (!sourceText) {
       toast.error("Please select a CSV file or paste spreadsheet text.");
+      return;
+    }
+    if (previewRows.length === 0) {
+      toast.error("No valid tenant rows found in the spreadsheet.");
       return;
     }
 
     setIsSubmitting(true);
     try {
-      let res;
-      if (selectedFile) {
-        const formData = new FormData();
-        formData.append("file", selectedFile);
-        formData.append("replaceExisting", String(replaceExisting));
-        res = await fetch("/api/import/tenants", {
-          method: "POST",
-          body: formData,
-        });
-      } else {
-        res = await fetch("/api/import/tenants", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ csvText, replaceExisting }),
-        });
-      }
-
-      const data = await res.json();
-      if (res.ok) {
-        toast.success(`🎉 ${data.message}`);
-        onSuccess();
-        onClose();
-      } else {
-        toast.error(data.error || "Failed to import spreadsheet.");
-      }
-    } catch (e) {
-      toast.error("Error uploading spreadsheet.");
+      await postSheetAction({
+        action: "bulkImportTenants",
+        tenants: previewRows,
+      });
+      toast.success(`Imported ${previewRows.length} tenants to live Google Sheet.`);
+      onSuccess();
+      onClose();
+      setCsvText("");
+      setFileText("");
+      setSelectedFile(null);
+    } catch (err) {
+      toast.error("Error uploading spreadsheet to live sheet.");
     } finally {
       setIsSubmitting(false);
     }
@@ -98,7 +101,6 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
   return (
     <div className="fixed inset-0 z-70 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-in fade-in">
       <div className="bg-warmstone-900 border border-warmstone-700 rounded-3xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 sm:p-7 shadow-2xl space-y-5">
-        {/* Header */}
         <div className="flex items-start justify-between border-b border-warmstone-800 pb-4">
           <div className="flex items-center gap-3">
             <div className="p-3 rounded-2xl bg-amber-950/60 text-amber-400 border border-amber-600/40">
@@ -109,7 +111,7 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
                 Bulk Spreadsheet Roster Importer (Owner Tool)
               </h2>
               <p className="text-xs text-warmstone-400 mt-0.5">
-                Upload spreadsheets to automatically sort and insert residents across VICTORY Valley Lodge & WEST's Bohemian USC Mansion.
+                Parses locally, then permanently saves tenants to the live Google Sheet.
               </p>
             </div>
           </div>
@@ -122,12 +124,11 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
           </button>
         </div>
 
-        {/* Action strip: Download template */}
         <div className="bg-warmstone-950 p-4 rounded-2xl border border-warmstone-800 flex items-center justify-between gap-3 text-xs">
           <div>
             <span className="font-bold text-sand-100 font-serif">Need the CSV Template?</span>
             <p className="text-warmstone-400 text-[11px] mt-0.5">
-              Includes columns for House, Room #, Resident Name, Phone, Email, Rent, and Move-In Date.
+              Includes Property, Room, Resident Name, Phone, Email, Rent, and Move-In Date.
             </p>
           </div>
           <button
@@ -141,7 +142,6 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4 text-xs font-sans">
-          {/* File Upload Box */}
           <div>
             <label className="block font-semibold uppercase text-warmstone-400 mb-1.5">
               1. Upload Spreadsheet / CSV File
@@ -163,7 +163,6 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
             </label>
           </div>
 
-          {/* Or Paste CSV text */}
           <div>
             <label className="block font-semibold uppercase text-warmstone-400 mb-1.5">
               2. Or Paste Raw Spreadsheet Text
@@ -172,26 +171,39 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
               rows={4}
               value={csvText}
               onChange={(e) => setCsvText(e.target.value)}
-              placeholder="house,roomNumber,name,phone,email,monthlyRent,moveInDate..."
+              placeholder="Property,Room,Resident Name,Phone,Email,Monthly Rent,Move-In Date..."
               className="w-full p-3 bg-warmstone-950 border border-warmstone-700 rounded-2xl text-xs text-sand-100 font-mono focus:outline-none"
             />
           </div>
 
-          {/* Replace option checkbox */}
-          <div className="p-3 bg-warmstone-950 rounded-2xl border border-warmstone-800 flex items-center gap-2.5">
-            <input
-              type="checkbox"
-              id="replaceExisting"
-              checked={replaceExisting}
-              onChange={(e) => setReplaceExisting(e.target.checked)}
-              className="w-4 h-4 rounded text-amber-600 focus:ring-0 bg-warmstone-900 border-warmstone-700"
-            />
-            <label htmlFor="replaceExisting" className="text-warmstone-300 text-xs cursor-pointer">
-              <strong className="text-sand-100">Clean Wipe Demo Data:</strong> Replace all current demo residents with this uploaded spreadsheet.
-            </label>
-          </div>
+          {previewRows.length > 0 && (
+            <div className="bg-warmstone-950 border border-warmstone-800 rounded-2xl p-3 space-y-2">
+              <div className="text-[11px] font-semibold text-amber-400 uppercase tracking-wider">
+                Preview · {previewRows.length} tenant{previewRows.length === 1 ? "" : "s"} ready to import
+              </div>
+              <div className="max-h-40 overflow-y-auto space-y-1.5">
+                {previewRows.slice(0, 12).map((row, i) => (
+                  <div
+                    key={i}
+                    className="text-[11px] text-warmstone-300 flex flex-wrap gap-x-3 gap-y-0.5 border-b border-warmstone-900 pb-1"
+                  >
+                    <span className="text-sand-100 font-semibold">
+                      {String(row["Resident Name"] || "—")}
+                    </span>
+                    <span>{String(row.Property || "")}</span>
+                    <span>{String(row.Room || "")}</span>
+                    <span className="font-mono">${String(row["Monthly Rent"] || 0)}</span>
+                  </div>
+                ))}
+                {previewRows.length > 12 && (
+                  <div className="text-[10px] text-warmstone-500 italic">
+                    +{previewRows.length - 12} more rows…
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
 
-          {/* Footer buttons */}
           <div className="border-t border-warmstone-800 pt-4 flex items-center justify-end gap-2">
             <button
               type="button"
@@ -202,10 +214,10 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
             </button>
             <button
               type="submit"
-              disabled={isSubmitting || (!selectedFile && !csvText.trim())}
+              disabled={isSubmitting || previewRows.length === 0}
               className="px-5 py-2.5 bg-gradient-to-r from-amber-700 to-amber-800 hover:from-amber-600 hover:to-amber-700 text-sand-50 font-bold rounded-xl text-xs shadow-lg shadow-amber-950/60 border border-amber-600/40 disabled:opacity-50"
             >
-              {isSubmitting ? "Importing & Sorting..." : "Import & Insert Data"}
+              {isSubmitting ? "Importing to Live Sheet..." : "Import & Sync to Google Sheet"}
             </button>
           </div>
         </form>

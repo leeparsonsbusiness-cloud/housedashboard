@@ -1,22 +1,18 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import {
   CalendarCheck2,
-  Mail,
   Plus,
   Trash2,
-  CheckCircle2,
   Clock,
-  Sparkles,
   Send,
-  AlertCircle,
   X,
   Calendar,
-  ShieldCheck,
 } from "lucide-react";
 import { toast } from "sonner";
 import { formatDate } from "@/lib/utils";
+import { postSheetAction } from "@/lib/sheetsApi";
 
 interface MgmtReminder {
   id: string;
@@ -30,56 +26,32 @@ interface MgmtReminder {
   createdAt: string;
 }
 
-export const MgmtRemindersView: React.FC = () => {
-  const [reminders, setReminders] = useState<MgmtReminder[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+interface MgmtRemindersViewProps {
+  reminders?: MgmtReminder[];
+  onRefresh?: () => void;
+}
+
+export const MgmtRemindersView: React.FC<MgmtRemindersViewProps> = ({
+  reminders = [],
+  onRefresh,
+}) => {
   const [isSending, setIsSending] = useState(false);
   const [isAddOpen, setIsAddOpen] = useState(false);
-
-  // New Reminder form state
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [frequency, setFrequency] = useState("WEEKLY");
   const [dayOfWeek, setDayOfWeek] = useState("MONDAY");
   const [targetEmail, setTargetEmail] = useState("leeparsonsbusiness@gmail.com");
 
-  const fetchReminders = async () => {
-    try {
-      const res = await fetch("/api/reminders");
-      const data = await res.json();
-      if (data.success) {
-        setReminders(data.reminders);
-      }
-    } catch (e) {
-      console.error("Error fetching reminders:", e);
-      toast.error("Failed to load management reminders.");
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchReminders();
-  }, []);
-
   const handleSendWeeklyEmail = async () => {
     setIsSending(true);
     try {
-      const res = await fetch("/api/reminders", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "send_now",
-          targetEmail,
-        }),
+      await postSheetAction({
+        action: "sendChecklistNow",
+        targetEmail: "leeparsonsbusiness@gmail.com",
       });
-      const data = await res.json();
-      if (res.ok) {
-        toast.success(`📧 ${data.message}`);
-        fetchReminders();
-      } else {
-        toast.error(data.error || "Failed to dispatch email.");
-      }
+      toast.success("Checklist email dispatch requested.");
+      onRefresh?.();
     } catch (e) {
       toast.error("Error sending management reminder email.");
     } finally {
@@ -95,27 +67,19 @@ export const MgmtRemindersView: React.FC = () => {
     }
 
     try {
-      const res = await fetch("/api/reminders", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title,
-          description,
-          frequency,
-          dayOfWeek,
-          targetEmail,
-        }),
+      await postSheetAction({
+        action: "saveReminder",
+        title: title.trim(),
+        frequency,
+        schedule: dayOfWeek,
+        assignedEmail: targetEmail,
+        description: description.trim() || undefined,
       });
-      const data = await res.json();
-      if (res.ok) {
-        toast.success("Management duty added.");
-        setTitle("");
-        setDescription("");
-        setIsAddOpen(false);
-        fetchReminders();
-      } else {
-        toast.error(data.error || "Failed to create duty.");
-      }
+      toast.success("Management duty added to live sheet.");
+      setTitle("");
+      setDescription("");
+      setIsAddOpen(false);
+      onRefresh?.();
     } catch (e) {
       toast.error("Error creating management duty.");
     }
@@ -123,17 +87,13 @@ export const MgmtRemindersView: React.FC = () => {
 
   const handleToggleActive = async (id: string, currentStatus: boolean) => {
     try {
-      const res = await fetch("/api/reminders", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id, isActive: !currentStatus }),
+      await postSheetAction({
+        action: "toggleReminder",
+        id,
+        active: !currentStatus,
       });
-      if (res.ok) {
-        setReminders((prev) =>
-          prev.map((r) => (r.id === id ? { ...r, isActive: !currentStatus } : r))
-        );
-        toast.success(!currentStatus ? "Duty activated." : "Duty paused.");
-      }
+      toast.success(!currentStatus ? "Duty activated." : "Duty paused.");
+      onRefresh?.();
     } catch (e) {
       toast.error("Failed to update status.");
     }
@@ -141,13 +101,12 @@ export const MgmtRemindersView: React.FC = () => {
 
   const handleDelete = async (id: string) => {
     try {
-      const res = await fetch(`/api/reminders?id=${id}`, {
-        method: "DELETE",
+      await postSheetAction({
+        action: "deleteReminder",
+        id,
       });
-      if (res.ok) {
-        setReminders((prev) => prev.filter((r) => r.id !== id));
-        toast.success("Duty removed.");
-      }
+      toast.success("Duty removed.");
+      onRefresh?.();
     } catch (e) {
       toast.error("Failed to delete duty.");
     }
@@ -155,30 +114,28 @@ export const MgmtRemindersView: React.FC = () => {
 
   return (
     <div className="space-y-6 animate-in fade-in">
-      {/* Top Banner */}
       <div className="bg-warmstone-900 border border-warmstone-800 rounded-3xl p-6 sm:p-7 shadow-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4 relative overflow-hidden">
         <div className="space-y-1.5 z-10">
           <div className="flex items-center gap-2 text-amber-500 font-serif font-bold text-xs uppercase tracking-widest">
             <CalendarCheck2 className="w-4 h-4" />
-            <span>Geo's Command • Manager Reminders</span>
+            <span>Geo&apos;s Command • Manager Reminders</span>
           </div>
           <h1 className="text-xl sm:text-2xl font-serif font-bold text-sand-100 tracking-tight">
             Weekly Manager Duties & Automated Reminders
           </h1>
           <p className="text-xs text-warmstone-400 max-w-2xl leading-relaxed">
-            Configure weekly checklists and operating duties to automatically dispatch via email to House Managers. Reminders are automatically formatted and sent to{" "}
+            Live sheet duties automatically dispatch via email to House Managers at{" "}
             <strong className="text-sand-200">{targetEmail}</strong>.
           </p>
         </div>
 
-        {/* Action Buttons */}
         <div className="flex items-center gap-3 shrink-0 z-10">
           <button
             onClick={() => setIsAddOpen(true)}
             className="px-4 py-2.5 bg-warmstone-800 hover:bg-warmstone-750 text-sand-200 border border-warmstone-700 rounded-2xl text-xs font-semibold flex items-center gap-1.5 transition-all shadow-md"
           >
             <Plus className="w-4 h-4 text-amber-400" />
-            <span>+ Add New Duty</span>
+            <span>Add New Duty</span>
           </button>
 
           <button
@@ -192,7 +149,6 @@ export const MgmtRemindersView: React.FC = () => {
         </div>
       </div>
 
-      {/* Reminders List */}
       <div className="space-y-3">
         <div className="flex items-center justify-between px-1">
           <h2 className="text-xs font-bold uppercase tracking-wider text-warmstone-400">
@@ -206,7 +162,7 @@ export const MgmtRemindersView: React.FC = () => {
         {reminders.length === 0 ? (
           <div className="p-8 bg-warmstone-900/60 rounded-3xl border border-dashed border-warmstone-800 text-center text-xs text-warmstone-500 space-y-2">
             <Calendar className="w-8 h-8 mx-auto text-warmstone-600" />
-            <p>No management duties configured yet. Click "+ Add New Duty" above to create one.</p>
+            <p>No management duties configured yet. Click &quot;Add New Duty&quot; above to create one.</p>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -236,11 +192,9 @@ export const MgmtRemindersView: React.FC = () => {
                       </h3>
                     </div>
 
-                    <div className="flex items-center gap-1.5">
-                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-oasis-950/60 text-oasis-300 border border-oasis-600/40 uppercase">
-                        {reminder.frequency} • {reminder.dayOfWeek}
-                      </span>
-                    </div>
+                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-oasis-950/60 text-oasis-300 border border-oasis-600/40 uppercase">
+                      {reminder.frequency} • {reminder.dayOfWeek}
+                    </span>
                   </div>
 
                   {reminder.description && (
@@ -287,7 +241,6 @@ export const MgmtRemindersView: React.FC = () => {
         )}
       </div>
 
-      {/* Add New Duty Modal */}
       {isAddOpen && (
         <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-in fade-in">
           <div className="bg-warmstone-900 border border-warmstone-700 rounded-3xl max-w-lg w-full p-6 sm:p-7 shadow-2xl space-y-5">
@@ -301,7 +254,7 @@ export const MgmtRemindersView: React.FC = () => {
                     Add Management Duty
                   </h2>
                   <p className="text-xs text-warmstone-400 mt-0.5">
-                    Configure a recurring task to remind House Managers via email.
+                    Saves permanently to the live Google Sheet reminders tab.
                   </p>
                 </div>
               </div>
@@ -334,7 +287,7 @@ export const MgmtRemindersView: React.FC = () => {
                 </label>
                 <textarea
                   rows={3}
-                  placeholder="e.g. Check paper towels, refill dish soap, test kitchen sink disposal, inspect spice rack."
+                  placeholder="e.g. Check paper towels, refill dish soap, test kitchen sink disposal..."
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   className="w-full p-3 bg-warmstone-950 border border-warmstone-700 rounded-xl text-sand-100 focus:outline-none focus:border-amber-600 text-xs"

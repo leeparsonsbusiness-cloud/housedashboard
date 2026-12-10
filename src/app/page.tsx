@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import { Header } from "@/components/Header";
 import { PropertiesView } from "@/components/PropertiesView";
 import { PipelineView } from "@/components/PipelineView";
@@ -12,22 +12,36 @@ import { OsintDossierModal } from "@/components/OsintDossierModal";
 import { AssignPaymentModal } from "@/components/AssignPaymentModal";
 import { CsvImportModal } from "@/components/CsvImportModal";
 import { PinLoginModal } from "@/components/PinLoginModal";
-import { Loader2 } from "lucide-react";
+import { Loader2, CloudOff } from "lucide-react";
 import { toast } from "sonner";
+import { fetchDashboard } from "@/lib/sheetsApi";
+import {
+  buildPropertiesFromTenants,
+  deriveAlertsFromLive,
+  normalizeMaintenance,
+  normalizePayment,
+  normalizeReminder,
+  normalizeTenant,
+} from "@/lib/sheetTransforms";
+import { AUTH_STORAGE, AppRole } from "@/lib/auth";
 
 export default function Home() {
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
   const [authChecked, setAuthChecked] = useState<boolean>(false);
   const [currentTab, setCurrentTab] = useState<"PROPERTIES" | "PIPELINE" | "LEDGER" | "MAINTENANCE" | "REMINDERS">("PROPERTIES");
-  const [activeRole, setActiveRole] = useState<"OWNER" | "MANAGER">("MANAGER");
+  const [activeRole, setActiveRole] = useState<AppRole>("MANAGER");
+  const [arcadeMode, setArcadeMode] = useState<boolean>(false);
+  const [elevatePromptOpen, setElevatePromptOpen] = useState(false);
 
-  // Data states
+  // Live sheet data
   const [properties, setProperties] = useState<any[]>([]);
   const [alerts, setAlerts] = useState<any[]>([]);
-  const [leads, setLeads] = useState<any[]>([]);
   const [tickets, setTickets] = useState<any[]>([]);
   const [transactions, setTransactions] = useState<any[]>([]);
   const [tenants, setTenants] = useState<any[]>([]);
+  const [reminders, setReminders] = useState<any[]>([]);
+  const [backendPending, setBackendPending] = useState(false);
+  const [missingModules, setMissingModules] = useState<string[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
   // Modals / Drawers
@@ -37,70 +51,150 @@ export default function Home() {
   const [assignTransaction, setAssignTransaction] = useState<any | null>(null);
   const [isCsvImportOpen, setIsCsvImportOpen] = useState<boolean>(false);
 
-  // Check auth session on mount
   useEffect(() => {
-    const savedAuth = typeof window !== "undefined" ? sessionStorage.getItem("coliving_auth") : null;
-    const savedRole = typeof window !== "undefined" ? (sessionStorage.getItem("coliving_role") as any) : null;
+    const savedAuth =
+      typeof window !== "undefined" ? sessionStorage.getItem(AUTH_STORAGE.auth) : null;
+    const savedRole =
+      typeof window !== "undefined"
+        ? (sessionStorage.getItem(AUTH_STORAGE.role) as AppRole | null)
+        : null;
+    const savedArcade =
+      typeof window !== "undefined" ? sessionStorage.getItem(AUTH_STORAGE.arcade) : null;
     if (savedAuth === "true") {
       setIsAuthenticated(true);
-      if (savedRole) setActiveRole(savedRole);
+      if (savedRole === "OWNER" || savedRole === "MANAGER") setActiveRole(savedRole);
     }
+    if (savedArcade === "true") setArcadeMode(true);
     setAuthChecked(true);
   }, []);
 
-  const handleLogin = (role: "OWNER" | "MANAGER") => {
-    setIsAuthenticated(true);
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const root = document.documentElement;
+    if (arcadeMode && activeRole === "MANAGER") {
+      root.setAttribute("data-theme", "arcade");
+    } else {
+      root.removeAttribute("data-theme");
+    }
+  }, [arcadeMode, activeRole]);
+
+  const persistRole = (role: AppRole) => {
     setActiveRole(role);
     if (typeof window !== "undefined") {
-      sessionStorage.setItem("coliving_auth", "true");
-      sessionStorage.setItem("coliving_role", role);
+      sessionStorage.setItem(AUTH_STORAGE.role, role);
+    }
+  };
+
+  const handleLogin = (role: AppRole) => {
+    setIsAuthenticated(true);
+    persistRole(role);
+    setElevatePromptOpen(false);
+    if (typeof window !== "undefined") {
+      sessionStorage.setItem(AUTH_STORAGE.auth, "true");
+    }
+    if (role === "MANAGER" && (currentTab === "LEDGER" || currentTab === "REMINDERS")) {
+      setCurrentTab("PROPERTIES");
+    }
+    if (role === "OWNER" && currentTab === "PIPELINE") {
+      setCurrentTab("PROPERTIES");
     }
   };
 
   const handleLock = () => {
     setIsAuthenticated(false);
+    setElevatePromptOpen(false);
+    setSelectedProperty(null);
     if (typeof window !== "undefined") {
-      sessionStorage.removeItem("coliving_auth");
+      sessionStorage.removeItem(AUTH_STORAGE.auth);
+      // Keep last role as preference for the PIN screen selection feel, but clear auth
     }
   };
 
-  const fetchAllData = async () => {
-    try {
-      const [propsRes, alertsRes, leadsRes, ticketsRes, paymentsRes, tenantsRes] =
-        await Promise.all([
-          fetch("/api/properties").then((r) => r.json()),
-          fetch("/api/alerts").then((r) => r.json()),
-          fetch("/api/leads").then((r) => r.json()),
-          fetch("/api/maintenance").then((r) => r.json()),
-          fetch("/api/payments").then((r) => r.json()),
-          fetch("/api/tenants").then((r) => r.json()),
-        ]);
+  const handleRoleChange = (role: AppRole) => {
+    if (role === activeRole) return;
 
-      if (propsRes.success) {
-        setProperties(propsRes.properties);
-        if (selectedProperty) {
-          const updated = propsRes.properties.find((p: any) => p.id === selectedProperty.id);
-          if (updated) setSelectedProperty(updated);
-        }
-      }
-      if (alertsRes.success) setAlerts(alertsRes.alerts);
-      if (leadsRes.success) setLeads(leadsRes.leads);
-      if (ticketsRes.success) setTickets(ticketsRes.tickets);
-      if (paymentsRes.success) setTransactions(paymentsRes.transactions);
-      if (tenantsRes.success) setTenants(tenantsRes.tenants);
+    // Manager → Owner requires Owner PIN re-auth
+    if (role === "OWNER" && activeRole === "MANAGER") {
+      setElevatePromptOpen(true);
+      return;
+    }
+
+    persistRole(role);
+    if (role === "MANAGER" && (currentTab === "LEDGER" || currentTab === "REMINDERS")) {
+      setCurrentTab("PROPERTIES");
+    }
+    if (role === "OWNER" && currentTab === "PIPELINE") {
+      setCurrentTab("PROPERTIES");
+    }
+  };
+
+  const handleArcadeModeChange = (enabled: boolean) => {
+    setArcadeMode(enabled);
+    if (typeof window !== "undefined") {
+      sessionStorage.setItem(AUTH_STORAGE.arcade, enabled ? "true" : "false");
+    }
+  };
+
+  const fetchAllData = useCallback(async () => {
+    try {
+      const data = await fetchDashboard();
+
+      setBackendPending(data.backendPending);
+      setMissingModules(data.missingModules);
+
+      const uiTenants = data.tenants.map(normalizeTenant);
+      const uiPayments = data.payments.map(normalizePayment);
+      const uiTickets = data.maintenance.map(normalizeMaintenance);
+      const uiReminders = data.reminders.map(normalizeReminder);
+      const uiProperties = buildPropertiesFromTenants(data.tenants, data.maintenance);
+
+      // Attach collected rent from payments onto property stats
+      const enriched = uiProperties.map((prop) => {
+        const collected = uiPayments
+          .filter((p) => p.property?.id === prop.id && p.status === "PAID")
+          .reduce((sum, p) => sum + p.amount, 0);
+        return {
+          ...prop,
+          paymentTransactions: uiPayments.filter((p) => p.property?.id === prop.id),
+          stats: {
+            ...prop.stats,
+            totalCollectedRent: collected,
+          },
+        };
+      });
+
+      setTenants(uiTenants);
+      setTransactions(uiPayments);
+      setTickets(uiTickets);
+      setReminders(uiReminders);
+      setProperties(enriched);
+      setAlerts(deriveAlertsFromLive(uiTickets, uiPayments));
+
+      setSelectedProperty((prev: any | null) => {
+        if (!prev) return prev;
+        return enriched.find((p) => p.id === prev.id) || prev;
+      });
     } catch (e) {
-      console.error("Error loading dashboard data:", e);
-      toast.error("Failed to load command center data.");
+      console.error("Error loading live dashboard data:", e);
+      toast.error("Failed to sync live lodge data from Google Sheets.");
+      // Still render empty shell so UI never crashes
+      setProperties(buildPropertiesFromTenants([], []));
+      setTenants([]);
+      setTransactions([]);
+      setTickets([]);
+      setReminders([]);
+      setBackendPending(true);
+      setMissingModules(["tenants", "payments", "maintenance", "reminders"]);
     } finally {
       setIsLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     if (isAuthenticated) {
       fetchAllData();
     }
-  }, [isAuthenticated]);
+  }, [isAuthenticated, fetchAllData]);
 
   const handleOpenAssignPaymentFromAlert = (alert: any) => {
     setAssignAlert(alert);
@@ -112,33 +206,56 @@ export default function Home() {
     setAssignAlert(null);
   };
 
+  const showArcadeOverlay = arcadeMode && activeRole === "MANAGER";
+
   if (!authChecked) {
     return <div className="min-h-screen bg-warmstone-950" />;
   }
 
   if (!isAuthenticated) {
-    return <PinLoginModal onLogin={handleLogin} />;
+    return <PinLoginModal onLogin={handleLogin} mode="login" />;
   }
 
   return (
-    <div className="min-h-screen bg-warmstone-950 text-sand-100 flex flex-col selection:bg-amber-800/40 selection:text-sand-100">
-      {/* Top Navigation */}
+    <div
+      className={`min-h-screen bg-[var(--bo-bg)] text-[var(--bo-text)] flex flex-col selection:bg-amber-800/40 selection:text-sand-100 arcade-root ${
+        showArcadeOverlay ? "font-mono" : ""
+      }`}
+    >
+      {showArcadeOverlay && <div className="arcade-scanlines" aria-hidden="true" />}
+
+      {elevatePromptOpen && (
+        <PinLoginModal
+          mode="elevate"
+          onLogin={handleLogin}
+          onCancelElevate={() => setElevatePromptOpen(false)}
+        />
+      )}
+
       <Header
         currentTab={currentTab}
         onTabChange={setCurrentTab}
         activeRole={activeRole}
-        onRoleChange={(role) => {
-          setActiveRole(role);
-          if (typeof window !== "undefined") {
-            sessionStorage.setItem("coliving_role", role);
-          }
-        }}
+        onRoleChange={handleRoleChange}
         urgentAlertsCount={alerts.length}
         onLock={handleLock}
+        arcadeMode={arcadeMode}
+        onArcadeModeChange={handleArcadeModeChange}
       />
 
-      {/* Main View Area */}
-      <main className="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-8">
+      <main className="flex-1 max-w-7xl mx-auto w-full px-3 sm:px-6 lg:px-8 py-5 sm:py-8 space-y-4 overflow-x-hidden">
+        {backendPending && (
+          <div className="flex items-start gap-3 px-4 py-3 rounded-2xl border border-amber-700/40 bg-amber-950/40 text-amber-200 text-xs">
+            <CloudOff className="w-4 h-4 mt-0.5 shrink-0 text-amber-400" />
+            <div>
+              <strong className="font-semibold">Sync pending backend update.</strong>{" "}
+              Live sheet currently returns leads only
+              {missingModules.length > 0 ? ` — waiting on: ${missingModules.join(", ")}` : ""}.
+              Those modules will populate automatically once the Apps Script response includes them.
+            </div>
+          </div>
+        )}
+
         {isLoading ? (
           <div className="min-h-[50vh] flex flex-col items-center justify-center gap-3 text-warmstone-400">
             <Loader2 className="w-8 h-8 animate-spin text-amber-500" />
@@ -151,18 +268,14 @@ export default function Home() {
             activeRole={activeRole}
             onSelectProperty={(prop) => setSelectedProperty(prop)}
             onOpenAssignPayment={handleOpenAssignPaymentFromAlert}
-            onOpenMaintenanceModal={(propId) => setCurrentTab("MAINTENANCE")}
+            onOpenMaintenanceModal={() => setCurrentTab("MAINTENANCE")}
             onOpenCsvImport={() => setIsCsvImportOpen(true)}
             onRefresh={fetchAllData}
           />
         ) : currentTab === "PIPELINE" && activeRole === "MANAGER" ? (
-          <PipelineView
-            leads={leads}
-            onOpenDossier={(lead) => setSelectedLeadForDossier(lead)}
-            onRefresh={fetchAllData}
-          />
+          <PipelineView onOpenDossier={(lead) => setSelectedLeadForDossier(lead)} />
         ) : currentTab === "REMINDERS" && activeRole === "OWNER" ? (
-          <MgmtRemindersView />
+          <MgmtRemindersView reminders={reminders} onRefresh={fetchAllData} />
         ) : currentTab === "LEDGER" && activeRole === "OWNER" ? (
           <LedgerView
             transactions={transactions}
@@ -180,7 +293,6 @@ export default function Home() {
         )}
       </main>
 
-      {/* Property Detail Slide-Over Modal / Drawer */}
       <PropertyDrawer
         isOpen={!!selectedProperty}
         onClose={() => setSelectedProperty(null)}
@@ -193,15 +305,13 @@ export default function Home() {
         }}
       />
 
-      {/* OSINT Dossier Modal */}
       <OsintDossierModal
         isOpen={!!selectedLeadForDossier}
         onClose={() => setSelectedLeadForDossier(null)}
         lead={selectedLeadForDossier}
-        onStatusUpdate={() => fetchAllData()}
+        onStatusUpdate={() => {}}
       />
 
-      {/* Assign Unmatched Payment Modal */}
       <AssignPaymentModal
         isOpen={!!assignAlert || !!assignTransaction}
         onClose={() => {
@@ -214,7 +324,6 @@ export default function Home() {
         onSuccess={fetchAllData}
       />
 
-      {/* Bulk CSV Importer Modal (Triggered from Owner Dashboard) */}
       <CsvImportModal
         isOpen={isCsvImportOpen}
         onClose={() => setIsCsvImportOpen(false)}
