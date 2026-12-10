@@ -1,29 +1,44 @@
 # Lead notification rules
 
-## What was sending early emails
+## What was supposed to send the completion email
 
-The subject **`New Room Lead: <name> (<property>)`** with body
-*"A new lead just hit your Bohemian Oasis dashboard"* is **not** implemented in
-this `Code.gs` file. It comes from a **legacy Google Sheet / Apps Script trigger**
-(or a separate bot script) that fires when a row is added to the Leads tab.
+`checkAndNotifyReadyLeads()` in `Code.gs` (via a **5-minute time-driven trigger**,
+installable `onLeadSheetEdit`, dashboard sync POSTing `checkLeadNotifications`,
+or bots setting `BackgroundStatus` through `addLead` / upsert).
 
-The Next.js route `/api/webhooks/leads` used to email Lee a dossier immediately
-on ingest; that early management email is now removed.
+## Why Lee / Jacob stayed at notified = No (Dec 10, 2026)
 
-## Correct behavior (this repo)
+1. **The new notifier was in the repo but not running in the live sheet** — the
+   time-driven trigger on `checkAndNotifyReadyLeads` was never installed (or the
+   updated `Code.gs` was never redeployed to the bound Apps Script project).
+2. **MailApp daily quota was exhausted overnight** by the legacy
+   `"New Room Lead: …"` spam. Even a correct run would fail until quota reset;
+   failed sends correctly leave `notified` as `No` / blank so they can retry.
 
-1. **No email** when a lead is first added (`addLead` / sheet insert).
-2. **One email** when `BackgroundStatus` becomes **`Summary Ready`**, via
-   `checkAndNotifyReadyLeads()` / `onLeadSheetEdit`.
-3. Stamp **`notified = Yes`** after send so it never repeats.
-4. **Skip** empty `Full Name` and leads whose Email is
-   `leeparsonsbusiness@gmail.com` (or lodge ops). Those rows are purged.
-5. Reminder checklist emails and the manual **Email Dossier** button are unchanged.
+## What was sending early junk emails
 
-## After deploy
+Subject **`New Room Lead: <name> (<property>)`** is **not** in this `Code.gs`.
+It comes from a **legacy sheet-bound / separate bot trigger** on Leads insert.
+Delete that trigger. `/api/webhooks/leads` no longer emails management on ingest.
 
-1. Deploy this Apps Script as the web app.
-2. **Triggers → Add Trigger** → function `checkAndNotifyReadyLeads` → time-driven → every 5 minutes.
-3. Optional: installable `onEdit` → `onLeadSheetEdit`.
-4. **Delete** any old trigger whose code sends `New Room Lead: …`.
-5. Run `purgeInternalLeadRows()` once from the editor to clear self-email spam rows.
+## Correct behavior
+
+1. **No email** when a lead is first added.
+2. **One email** when `BackgroundStatus` is **`Summary Ready`** (already-ready
+   rows are backfilled on the next poll).
+3. Summary from **Screening Results**; if empty/Pending, use **BackgroundReport**
+   + **SocialReport**.
+4. Stamp **`notified = Yes`** after a successful send only.
+5. Skip empty names and `leeparsonsbusiness@gmail.com` / lodge ops; never add those rows.
+6. Reminder checklist + manual **Email Dossier** unchanged.
+
+## After deploy (required)
+
+1. Paste this `Code.gs` into the Apps Script project for
+   **test - co living database** → Deploy → New deployment (web app).
+2. In the editor, run **`installLeadNotifyTriggers`** once (authorizes + creates
+   the 5-min poller and onEdit).
+3. Run **`checkAndNotifyReadyLeads`** once to email Lee + Jacob and set
+   `notified` → Yes (needs remaining MailApp quota).
+4. **Delete** any old trigger that sends `New Room Lead: …`.
+5. Optional: run `purgeInternalLeadRows()`.

@@ -401,6 +401,8 @@ function doPost(e) {
       return handleAddLead_(body);
     if (action === 'checkLeadNotifications' || action === 'notifyReadyLeads')
       return jsonOut_(notifyReadyLeads_());
+    if (action === 'installLeadNotifyTriggers')
+      return jsonOut_(installLeadNotifyTriggers());
     if (action === 'purgeInternalLeads') return jsonOut_(purgeInternalLeadRows());
     if (action === 'logPayment' || action === 'updatePaymentStatus') {
       return jsonOut_({
@@ -797,6 +799,16 @@ function isNotifiedYes_(raw) {
   return v === 'yes' || v === 'true' || v === 'y' || v === '1' || v === 'sent';
 }
 
+/** True when BackgroundStatus means screening finished (case/spacing tolerant). */
+function isSummaryReady_(raw) {
+  return (
+    String(raw == null ? '' : raw)
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, ' ') === 'summary ready'
+  );
+}
+
 function pickLeadCol_(rowObj, names) {
   for (var i = 0; i < names.length; i++) {
     var want = String(names[i]).toLowerCase();
@@ -812,14 +824,71 @@ function pickLeadCol_(rowObj, names) {
 }
 
 /**
- * Management lead alert — ONLY when BackgroundStatus becomes "Summary Ready".
+ * Prefer Screening Results. If empty / "Pending", combine BackgroundReport + SocialReport.
+ */
+function buildLeadSummary_(row) {
+  var screening = String(
+    pickLeadCol_(row, ['Screening Results', 'screeningResults']) || ''
+  ).trim();
+  if (screening && !/^pending$/i.test(screening)) return screening;
+
+  var bg = String(
+    pickLeadCol_(row, ['BackgroundReport', 'Background Report', 'backgroundReport']) || ''
+  ).trim();
+  var social = String(
+    pickLeadCol_(row, [
+      'SocialReport',
+      'Social Report',
+      'social report',
+      'socialReport'
+    ]) || ''
+  ).trim();
+
+  var parts = [];
+  if (bg) parts.push('Background Report:\n' + bg);
+  if (social) parts.push('Social Report:\n' + social);
+  if (parts.length) return parts.join('\n\n');
+  return screening || '';
+}
+
+/**
+ * Management lead alert — ONLY when BackgroundStatus is "Summary Ready".
  * Never send on first insert. At most one email per lead (notified column).
+ * Already-ready rows with notified ≠ Yes are emailed on the next run (backfill).
  *
- * Install: Triggers → Add Trigger → checkAndNotifyReadyLeads → Time-driven → every 5 minutes.
- * Also remove any OLD trigger that emails "New Room Lead: …" on row insert.
+ * Run once after paste: installLeadNotifyTriggers()
+ * Also: Triggers → delete any legacy "New Room Lead: …" on-insert trigger.
  */
 function checkAndNotifyReadyLeads() {
   var result = notifyReadyLeads_();
+  Logger.log(JSON.stringify(result));
+  return result;
+}
+
+/**
+ * One-click setup: 5-minute poller for Summary Ready emails.
+ * Run from the Apps Script editor after deploying this Code.gs.
+ */
+function installLeadNotifyTriggers() {
+  var handlers = ['checkAndNotifyReadyLeads', 'onLeadSheetEdit'];
+  var existing = ScriptApp.getProjectTriggers();
+  for (var i = 0; i < existing.length; i++) {
+    var fn = existing[i].getHandlerFunction();
+    if (handlers.indexOf(fn) >= 0) {
+      ScriptApp.deleteTrigger(existing[i]);
+    }
+  }
+  ScriptApp.newTrigger('checkAndNotifyReadyLeads')
+    .timeBased()
+    .everyMinutes(5)
+    .create();
+  // Installable onEdit for immediate notify when BackgroundStatus is edited
+  var ss = getSpreadsheet_();
+  ScriptApp.newTrigger('onLeadSheetEdit')
+    .forSpreadsheet(ss)
+    .onEdit()
+    .create();
+  var result = { status: 'success', installed: ['checkAndNotifyReadyLeads', 'onLeadSheetEdit'] };
   Logger.log(JSON.stringify(result));
   return result;
 }
@@ -837,7 +906,6 @@ function onLeadSheetEdit(e) {
     var bgIdx = findHeaderIndex_(headers, 'BackgroundStatus');
     if (bgIdx < 0) bgIdx = findHeaderIndex_(headers, 'Background Status');
     if (bgIdx < 0) return;
-    // Only care if the edited range includes BackgroundStatus
     var startCol = e.range.getColumn();
     var endCol = startCol + e.range.getNumColumns() - 1;
     var bgCol = bgIdx + 1;
@@ -849,67 +917,110 @@ function onLeadSheetEdit(e) {
 }
 
 function notifyReadyLeads_() {
-  var ss = getSpreadsheet_();
-  var sheet = ss.getSheetByName(LEADS_SHEET);
-  if (!sheet || sheet.getLastRow() < 2) {
-    return { status: 'success', sent: 0, skipped: 0 };
+  var lock = LockService.getScriptLock();
+  var gotLock = false;
+  try {
+    gotLock = lock.tryLock(15000);
+  } catch (lockErr) {
+    Logger.log('notifyReadyLeads_ lock error: ' + lockErr);
   }
-  ensureLeadBaseHeaders_(sheet);
-  var rows = sheetToObjects_(LEADS_SHEET);
-  var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(function (h) {
-    return String(h || '').trim();
-  });
-  var notifiedIdx = findHeaderIndex_(headers, 'notified');
-  if (notifiedIdx < 0) notifiedIdx = findHeaderIndex_(headers, 'Notified');
-  var sent = 0;
-  var skipped = 0;
-  var purged = 0;
+  if (!gotLock) {
+    return { status: 'busy', sent: 0, skipped: 0, message: 'Another notify run in progress' };
+  }
 
-  for (var i = 0; i < rows.length; i++) {
-    var row = rows[i];
-    var rowNum = Number(row.rowNumber) || 0;
-    var name = String(pickLeadCol_(row, ['Full Name', 'Name', 'name']) || '').trim();
-    var email = String(pickLeadCol_(row, ['Email', 'email']) || '').trim();
-    var bg = String(
-      pickLeadCol_(row, ['BackgroundStatus', 'Background Status', 'backgroundStatus']) || ''
-    ).trim();
-    var notified = pickLeadCol_(row, ['notified', 'Notified']);
-
-    // Never notify nameless rows; purge management-inbox spam rows
-    if (!name) {
-      skipped++;
-      continue;
+  try {
+    var ss = getSpreadsheet_();
+    var sheet = ss.getSheetByName(LEADS_SHEET);
+    if (!sheet || sheet.getLastRow() < 2) {
+      return { status: 'success', sent: 0, skipped: 0, purged: 0 };
     }
-    if (isInternalLeadEmail_(email)) {
-      if (rowNum >= 2) {
-        sheet.deleteRow(rowNum);
-        purged++;
-        // After deleteRow, subsequent rowNumbers shift — resync from sheet
-        return notifyReadyLeads_();
+    ensureLeadBaseHeaders_(sheet);
+    var rows = sheetToObjects_(LEADS_SHEET);
+    var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(function (h) {
+      return String(h || '').trim();
+    });
+    var notifiedIdx = findHeaderIndex_(headers, 'notified');
+    if (notifiedIdx < 0) notifiedIdx = findHeaderIndex_(headers, 'Notified');
+    var sent = 0;
+    var skipped = 0;
+    var purged = 0;
+    var failed = 0;
+    var quota = -1;
+    try {
+      quota = MailApp.getRemainingDailyQuota();
+    } catch (qErr) {
+      Logger.log('MailApp quota check failed: ' + qErr);
+    }
+
+    for (var i = 0; i < rows.length; i++) {
+      var row = rows[i];
+      var rowNum = Number(row.rowNumber) || 0;
+      var name = String(pickLeadCol_(row, ['Full Name', 'Name', 'name']) || '').trim();
+      var email = String(pickLeadCol_(row, ['Email', 'email']) || '').trim();
+      var bg = pickLeadCol_(row, ['BackgroundStatus', 'Background Status', 'backgroundStatus']);
+      var notified = pickLeadCol_(row, ['notified', 'Notified']);
+
+      // Never notify nameless rows; purge management-inbox spam rows
+      if (!name) {
+        skipped++;
+        continue;
       }
-      skipped++;
-      continue;
+      if (isInternalLeadEmail_(email)) {
+        if (rowNum >= 2) {
+          sheet.deleteRow(rowNum);
+          purged++;
+          // Row numbers shift — restart under the same lock
+          rows = sheetToObjects_(LEADS_SHEET);
+          i = -1;
+          continue;
+        }
+        skipped++;
+        continue;
+      }
+
+      if (!isSummaryReady_(bg)) {
+        skipped++;
+        continue;
+      }
+      if (isNotifiedYes_(notified)) {
+        skipped++;
+        continue;
+      }
+
+      if (quota === 0) {
+        failed++;
+        Logger.log(
+          'notifyReadyLeads_: MailApp daily quota exhausted — cannot email row ' + rowNum
+        );
+        continue;
+      }
+
+      var ok = sendLeadReadyEmail_(row);
+      if (ok && notifiedIdx >= 0 && rowNum >= 2) {
+        sheet.getRange(rowNum, notifiedIdx + 1).setValue('Yes');
+        sent++;
+        if (quota > 0) quota--;
+      } else if (!ok) {
+        failed++;
+      } else {
+        // Email sent but notified column missing — still count as sent
+        sent++;
+      }
     }
 
-    if (bg !== 'Summary Ready') {
-      skipped++;
-      continue;
-    }
-    if (isNotifiedYes_(notified)) {
-      skipped++;
-      continue;
-    }
-
-    var ok = sendLeadReadyEmail_(row);
-    if (ok && notifiedIdx >= 0 && rowNum >= 2) {
-      sheet.getRange(rowNum, notifiedIdx + 1).setValue('Yes');
-      sent++;
-    } else if (!ok) {
-      skipped++;
-    }
+    return {
+      status: 'success',
+      sent: sent,
+      skipped: skipped,
+      purged: purged,
+      failed: failed,
+      remainingQuota: quota
+    };
+  } finally {
+    try {
+      lock.releaseLock();
+    } catch (relErr) {}
   }
-
-  return { status: 'success', sent: sent, skipped: skipped, purged: purged };
 }
 
 function sendLeadReadyEmail_(row) {
@@ -919,10 +1030,7 @@ function sendLeadReadyEmail_(row) {
   var property = String(
     pickLeadCol_(row, ['Property Interest', 'Property', 'propertyInterest']) || 'General'
   ).trim();
-  var summary = String(
-    pickLeadCol_(row, ['Screening Results', 'screeningResults', 'BackgroundReport', 'Background Report']) ||
-      ''
-  ).trim();
+  var summary = buildLeadSummary_(row);
   var to = 'leeparsonsbusiness@gmail.com';
   var subject = 'Background Check Complete: ' + name + ' (' + property + ')';
   var body =
@@ -940,8 +1048,8 @@ function sendLeadReadyEmail_(row) {
     property +
     '\n' +
     'BackgroundStatus: Summary Ready\n\n' +
-    'Lead summary / Screening Results:\n' +
-    (summary || '(No Screening Results yet)') +
+    'Lead summary:\n' +
+    (summary || '(No Screening Results / BackgroundReport / SocialReport yet)') +
     '\n\n' +
     '— Bohemian Oasis Lodge (auto-notify on Summary Ready only)';
 
@@ -1027,12 +1135,18 @@ function handleAddLead_(body) {
           .setValue(body.backgroundStatus || body.BackgroundStatus);
       }
     }
-    // If bot just finished screening on an existing row, allow notify poll to pick it up
+    // If bot finished screening on an existing row, send the one completion email now
+    var upsertNotify = null;
+    var upsertBg = body.backgroundStatus || body.BackgroundStatus || '';
+    if (isSummaryReady_(upsertBg)) {
+      upsertNotify = notifyReadyLeads_();
+    }
     return jsonOut_({
       status: 'success',
       duplicate: true,
       rowNumber: existing,
-      message: 'Lead already exists — skipped duplicate insert. No email on upsert.'
+      notify: upsertNotify,
+      message: 'Lead already exists — skipped duplicate insert. No email on plain upsert.'
     });
   }
 
@@ -1051,18 +1165,23 @@ function handleAddLead_(body) {
   rowMap['BackgroundReport'] = body.backgroundReport || body.BackgroundReport || '';
   rowMap['SocialReport'] = body.socialReport || body.SocialReport || '';
   rowMap['Grok OSINT Report'] = body.grokOsintReport || body.osintReport || '';
-  rowMap['notified'] = ''; // email only after Summary Ready via checkAndNotifyReadyLeads
+  rowMap['notified'] = 'No'; // email only after Summary Ready via checkAndNotifyReadyLeads
 
   var row = headers.map(function (h) {
     return rowMap[h] !== undefined ? rowMap[h] : '';
   });
   sheet.appendRow(row);
-  // Intentionally NO email here — wait for BackgroundStatus = Summary Ready
+  // Intentionally NO email on insert. If bot already set Summary Ready, notify now.
+  var notifyResult = null;
+  if (isSummaryReady_(rowMap['BackgroundStatus'])) {
+    notifyResult = notifyReadyLeads_();
+  }
   return jsonOut_({
     status: 'success',
     duplicate: false,
     rowNumber: sheet.getLastRow(),
     notified: false,
+    notify: notifyResult,
     message: 'Lead saved. Management email waits until BackgroundStatus is Summary Ready.'
   });
 }

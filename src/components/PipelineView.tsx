@@ -333,6 +333,8 @@ export const PipelineView: React.FC<PipelineViewProps> = ({
         setLeads(data.leads.map(normalizeLead));
         setLastSyncedAt(new Date());
         if (!silent) toast.success(`Synced ${data.leads.length} live leads`);
+        // Backup: ask Apps Script to email any Summary Ready leads not yet notified
+        void postSheetAction({ action: "checkLeadNotifications" }).catch(() => {});
       } else if (!silent) {
         toast.error("Unexpected response from leads endpoint.");
       }
