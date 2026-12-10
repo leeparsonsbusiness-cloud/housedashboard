@@ -2,6 +2,15 @@
  * Bohemian Oasis Lodge — Google Apps Script Web App backend
  * Deploy as Web App (Execute as: Me, Access: Anyone).
  *
+ * LEAD EMAILS (important):
+ * - Do NOT email management when a lead is first inserted.
+ * - checkAndNotifyReadyLeads() emails only when BackgroundStatus === "Summary Ready"
+ *   and notified !== "Yes", then stamps notified = "Yes".
+ * - Skips empty names and leeparsonsbusiness@gmail.com / lodge ops as lead emails.
+ * - Install a time-driven trigger on checkAndNotifyReadyLeads (every 5 min).
+ * - DELETE any legacy trigger that sends subject "New Room Lead: …" on insert
+ *   (that early spam is NOT in this file — it lives as an old sheet-bound trigger).
+ *
  * Tenants sheet expected columns (header row 1):
  * ID | Property | Room | Resident Name | Phone | Email | Move-In Date |
  * Monthly Rent | Security Deposit | Status | Emergency Contact |
@@ -390,6 +399,9 @@ function doPost(e) {
       return handleClearAllLeads_(body);
     if (action === 'addLead' || action === 'ingestLead' || action === 'upsertLead')
       return handleAddLead_(body);
+    if (action === 'checkLeadNotifications' || action === 'notifyReadyLeads')
+      return jsonOut_(notifyReadyLeads_());
+    if (action === 'purgeInternalLeads') return jsonOut_(purgeInternalLeadRows());
     if (action === 'logPayment' || action === 'updatePaymentStatus') {
       return jsonOut_({
         status: 'error',
@@ -615,14 +627,18 @@ function ensureLeadBaseHeaders_(sheet) {
     'Email',
     'Phone',
     'Status',
+    'BackgroundStatus',
     'Source',
     'Property Interest',
     'Move In Date',
     'Raw Notes',
     'Screening Results',
+    'BackgroundReport',
+    'SocialReport',
     'Grok OSINT Report',
     'AssignedManager',
-    'ManagerColor'
+    'ManagerColor',
+    'notified'
   ];
   if (sheet.getLastRow() === 0) {
     sheet.appendRow(needed);
@@ -763,6 +779,211 @@ function handleClearAllLeads_(body) {
  * Upsert lead — skips insert when Phone or Email already exists (bot-safe hourly scans).
  * Bots / Grok OSINT should call action: "addLead" instead of appending rows blindly.
  */
+function isInternalLeadEmail_(email) {
+  var e = String(email || '')
+    .trim()
+    .toLowerCase();
+  // Empty email is not "internal" — only the management inboxes below.
+  return (
+    e === 'leeparsonsbusiness@gmail.com' ||
+    e === 'bohemianoasislodge@gmail.com'
+  );
+}
+
+function isNotifiedYes_(raw) {
+  var v = String(raw == null ? '' : raw)
+    .trim()
+    .toLowerCase();
+  return v === 'yes' || v === 'true' || v === 'y' || v === '1' || v === 'sent';
+}
+
+function pickLeadCol_(rowObj, names) {
+  for (var i = 0; i < names.length; i++) {
+    var want = String(names[i]).toLowerCase();
+    for (var key in rowObj) {
+      if (!Object.prototype.hasOwnProperty.call(rowObj, key)) continue;
+      if (String(key).toLowerCase() === want) {
+        var val = rowObj[key];
+        if (val !== '' && val !== null && val !== undefined) return val;
+      }
+    }
+  }
+  return '';
+}
+
+/**
+ * Management lead alert — ONLY when BackgroundStatus becomes "Summary Ready".
+ * Never send on first insert. At most one email per lead (notified column).
+ *
+ * Install: Triggers → Add Trigger → checkAndNotifyReadyLeads → Time-driven → every 5 minutes.
+ * Also remove any OLD trigger that emails "New Room Lead: …" on row insert.
+ */
+function checkAndNotifyReadyLeads() {
+  var result = notifyReadyLeads_();
+  Logger.log(JSON.stringify(result));
+  return result;
+}
+
+/** Installable onEdit: only reacts when BackgroundStatus is edited to Summary Ready. */
+function onLeadSheetEdit(e) {
+  try {
+    if (!e || !e.range) return;
+    var sheet = e.range.getSheet();
+    if (sheet.getName() !== LEADS_SHEET) return;
+    if (e.range.getRow() < 2) return;
+    var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(function (h) {
+      return String(h || '').trim();
+    });
+    var bgIdx = findHeaderIndex_(headers, 'BackgroundStatus');
+    if (bgIdx < 0) bgIdx = findHeaderIndex_(headers, 'Background Status');
+    if (bgIdx < 0) return;
+    // Only care if the edited range includes BackgroundStatus
+    var startCol = e.range.getColumn();
+    var endCol = startCol + e.range.getNumColumns() - 1;
+    var bgCol = bgIdx + 1;
+    if (bgCol < startCol || bgCol > endCol) return;
+    notifyReadyLeads_();
+  } catch (err) {
+    Logger.log('onLeadSheetEdit error: ' + err);
+  }
+}
+
+function notifyReadyLeads_() {
+  var ss = getSpreadsheet_();
+  var sheet = ss.getSheetByName(LEADS_SHEET);
+  if (!sheet || sheet.getLastRow() < 2) {
+    return { status: 'success', sent: 0, skipped: 0 };
+  }
+  ensureLeadBaseHeaders_(sheet);
+  var rows = sheetToObjects_(LEADS_SHEET);
+  var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(function (h) {
+    return String(h || '').trim();
+  });
+  var notifiedIdx = findHeaderIndex_(headers, 'notified');
+  if (notifiedIdx < 0) notifiedIdx = findHeaderIndex_(headers, 'Notified');
+  var sent = 0;
+  var skipped = 0;
+  var purged = 0;
+
+  for (var i = 0; i < rows.length; i++) {
+    var row = rows[i];
+    var rowNum = Number(row.rowNumber) || 0;
+    var name = String(pickLeadCol_(row, ['Full Name', 'Name', 'name']) || '').trim();
+    var email = String(pickLeadCol_(row, ['Email', 'email']) || '').trim();
+    var bg = String(
+      pickLeadCol_(row, ['BackgroundStatus', 'Background Status', 'backgroundStatus']) || ''
+    ).trim();
+    var notified = pickLeadCol_(row, ['notified', 'Notified']);
+
+    // Never notify nameless rows; purge management-inbox spam rows
+    if (!name) {
+      skipped++;
+      continue;
+    }
+    if (isInternalLeadEmail_(email)) {
+      if (rowNum >= 2) {
+        sheet.deleteRow(rowNum);
+        purged++;
+        // After deleteRow, subsequent rowNumbers shift — resync from sheet
+        return notifyReadyLeads_();
+      }
+      skipped++;
+      continue;
+    }
+
+    if (bg !== 'Summary Ready') {
+      skipped++;
+      continue;
+    }
+    if (isNotifiedYes_(notified)) {
+      skipped++;
+      continue;
+    }
+
+    var ok = sendLeadReadyEmail_(row);
+    if (ok && notifiedIdx >= 0 && rowNum >= 2) {
+      sheet.getRange(rowNum, notifiedIdx + 1).setValue('Yes');
+      sent++;
+    } else if (!ok) {
+      skipped++;
+    }
+  }
+
+  return { status: 'success', sent: sent, skipped: skipped, purged: purged };
+}
+
+function sendLeadReadyEmail_(row) {
+  var name = String(pickLeadCol_(row, ['Full Name', 'Name']) || '').trim();
+  var email = String(pickLeadCol_(row, ['Email', 'email']) || '').trim();
+  var phone = String(pickLeadCol_(row, ['Phone', 'phone']) || '').trim();
+  var property = String(
+    pickLeadCol_(row, ['Property Interest', 'Property', 'propertyInterest']) || 'General'
+  ).trim();
+  var summary = String(
+    pickLeadCol_(row, ['Screening Results', 'screeningResults', 'BackgroundReport', 'Background Report']) ||
+      ''
+  ).trim();
+  var to = 'leeparsonsbusiness@gmail.com';
+  var subject = 'Background Check Complete: ' + name + ' (' + property + ')';
+  var body =
+    'A lead finished background screening and is ready for review on your Bohemian Oasis dashboard.\n\n' +
+    'Name: ' +
+    name +
+    '\n' +
+    'Phone: ' +
+    phone +
+    '\n' +
+    'Email: ' +
+    email +
+    '\n' +
+    'Property: ' +
+    property +
+    '\n' +
+    'BackgroundStatus: Summary Ready\n\n' +
+    'Lead summary / Screening Results:\n' +
+    (summary || '(No Screening Results yet)') +
+    '\n\n' +
+    '— Bohemian Oasis Lodge (auto-notify on Summary Ready only)';
+
+  try {
+    MailApp.sendEmail({
+      to: to,
+      subject: subject,
+      body: body
+    });
+    return true;
+  } catch (err) {
+    Logger.log('sendLeadReadyEmail_ failed: ' + err);
+    return false;
+  }
+}
+
+/**
+ * One-shot helper: delete Leads rows whose Email is leeparsonsbusiness@gmail.com
+ * (or blank name). Run from the Apps Script editor after deploy.
+ */
+function purgeInternalLeadRows() {
+  var ss = getSpreadsheet_();
+  var sheet = ss.getSheetByName(LEADS_SHEET);
+  if (!sheet || sheet.getLastRow() < 2) return { purged: 0 };
+  var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(function (h) {
+    return String(h || '').trim();
+  });
+  var emailIdx = findHeaderIndex_(headers, 'Email');
+  var nameIdx = findHeaderIndex_(headers, 'Full Name');
+  if (nameIdx < 0) nameIdx = findHeaderIndex_(headers, 'Name');
+  var purged = 0;
+  for (var r = sheet.getLastRow(); r >= 2; r--) {
+    var email = emailIdx >= 0 ? String(sheet.getRange(r, emailIdx + 1).getValue() || '').trim() : '';
+    var name = nameIdx >= 0 ? String(sheet.getRange(r, nameIdx + 1).getValue() || '').trim() : '';
+    if (!name || isInternalLeadEmail_(email)) {
+      sheet.deleteRow(r);
+      purged++;
+    }
+  }
+  return { purged: purged };
+}
+
 function handleAddLead_(body) {
   var ss = getSpreadsheet_();
   var sheet = ss.getSheetByName(LEADS_SHEET) || ss.insertSheet(LEADS_SHEET);
@@ -772,6 +993,18 @@ function handleAddLead_(body) {
   var name = body.name || body.fullName || body['Full Name'] || '';
   var email = body.email || body.Email || '';
   var phone = body.phone || body.Phone || '';
+
+  // Never create notification spam / internal self-rows
+  if (!String(name).trim()) {
+    return jsonOut_({ status: 'error', error: 'Skipped lead with empty name.' });
+  }
+  if (isInternalLeadEmail_(email) && String(email).trim()) {
+    return jsonOut_({
+      status: 'error',
+      error: 'Skipped internal management email as a lead (leeparsonsbusiness / lodge ops).'
+    });
+  }
+
   var existing = findLeadRowNumber_(sheet, headers, {
     rowNumber: body.rowNumber,
     phone: phone,
@@ -780,16 +1013,26 @@ function handleAddLead_(body) {
   });
 
   if (existing) {
-    // Optional status bump if provided, but never duplicate the row
+    // Optional field updates, but never duplicate the row and NEVER email on upsert
     if (body.status) {
       var stIdx = findHeaderIndex_(headers, 'Status');
       if (stIdx >= 0) sheet.getRange(existing, stIdx + 1).setValue(body.status);
     }
+    if (body.backgroundStatus || body.BackgroundStatus) {
+      var bgIdx = findHeaderIndex_(headers, 'BackgroundStatus');
+      if (bgIdx < 0) bgIdx = findHeaderIndex_(headers, 'Background Status');
+      if (bgIdx >= 0) {
+        sheet
+          .getRange(existing, bgIdx + 1)
+          .setValue(body.backgroundStatus || body.BackgroundStatus);
+      }
+    }
+    // If bot just finished screening on an existing row, allow notify poll to pick it up
     return jsonOut_({
       status: 'success',
       duplicate: true,
       rowNumber: existing,
-      message: 'Lead already exists — skipped duplicate insert.'
+      message: 'Lead already exists — skipped duplicate insert. No email on upsert.'
     });
   }
 
@@ -799,21 +1042,28 @@ function handleAddLead_(body) {
   rowMap['Email'] = email;
   rowMap['Phone'] = phone;
   rowMap['Status'] = body.status || 'New Lead';
+  rowMap['BackgroundStatus'] = body.backgroundStatus || body.BackgroundStatus || '';
   rowMap['Source'] = body.source || 'INBOUND';
   rowMap['Property Interest'] = body.propertyInterest || body.property || '';
   rowMap['Move In Date'] = body.moveInDate || '';
   rowMap['Raw Notes'] = body.message || body.notes || body.initialMessage || '';
   rowMap['Screening Results'] = body.screeningResults || 'Pending';
+  rowMap['BackgroundReport'] = body.backgroundReport || body.BackgroundReport || '';
+  rowMap['SocialReport'] = body.socialReport || body.SocialReport || '';
   rowMap['Grok OSINT Report'] = body.grokOsintReport || body.osintReport || '';
+  rowMap['notified'] = ''; // email only after Summary Ready via checkAndNotifyReadyLeads
 
   var row = headers.map(function (h) {
     return rowMap[h] !== undefined ? rowMap[h] : '';
   });
   sheet.appendRow(row);
+  // Intentionally NO email here — wait for BackgroundStatus = Summary Ready
   return jsonOut_({
     status: 'success',
     duplicate: false,
-    rowNumber: sheet.getLastRow()
+    rowNumber: sheet.getLastRow(),
+    notified: false,
+    message: 'Lead saved. Management email waits until BackgroundStatus is Summary Ready.'
   });
 }
 

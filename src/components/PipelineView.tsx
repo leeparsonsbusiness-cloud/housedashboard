@@ -95,6 +95,8 @@ export type LiveLead = {
   phone: string;
   status: string;
   sheetStatus: string;
+  /** Bot progress from BackgroundStatus (e.g. Summary Ready) — not manager Status */
+  backgroundStage?: string;
   source: string;
   initialMessage: string;
   propertyInterest: string;
@@ -105,6 +107,7 @@ export type LiveLead = {
   osintDossier?: string;
   grokOsintReport?: string;
   backgroundReport?: string;
+  socialReport?: string;
   assignedManager?: string;
   managerColor?: string;
 };
@@ -146,49 +149,98 @@ function resolveRowNumber(raw: any): number {
   return 0;
 }
 
+/** Reads "Risk rating: Medium", "Preliminary Risk Rating: High", "Risk level: Low", etc. */
+export function readRiskRating(text: unknown): "" | "LOW" | "MEDIUM" | "HIGH" {
+  const m = String(text || "").match(
+    /risk\s*(?:rating|level|index)\s*[:\-]\s*(low|medium|moderate|high)/i
+  );
+  if (!m) return "";
+  const v = m[1].toLowerCase();
+  if (v === "moderate") return "MEDIUM";
+  return v.toUpperCase() as "LOW" | "MEDIUM" | "HIGH";
+}
+
+function botStage(raw: any): string {
+  return pickField(
+    raw,
+    "BackgroundStatus",
+    "Background Status",
+    "backgroundStatus",
+    "Bot Status"
+  );
+}
+
+/** Status values a manager sets from the dashboard. These always win. */
+const MANAGER_STAGES = ["Tour Scheduled", "Approved", "Denied"];
+
+function pipelineStatus(raw: any): string {
+  const status = String(raw.Status || "").trim();
+  if (MANAGER_STAGES.includes(status)) return status;
+  const stage = botStage(raw);
+  if (stage === "Summary Ready") return "Waiting to Schedule";
+  if (
+    ["Ready for Employment", "Employment Complete", "Social Complete"].includes(stage)
+  ) {
+    return "Running Background";
+  }
+  return status || "New Lead";
+}
+
 function normalizeLead(raw: any): LiveLead {
-  const sheetStatus = String(raw.Status || "").trim() || "New Lead";
-  const columnId = mapSheetStatusToColumn(sheetStatus);
+  const resolvedStatus = pipelineStatus(raw);
+  const columnId = mapSheetStatusToColumn(resolvedStatus);
   const name = raw["Full Name"] || raw.name || "Unknown";
   const email = raw.Email || raw.email || "";
   const phone = raw.Phone || raw.phone || "Not provided";
   const rowNumber = resolveRowNumber(raw);
   const screening =
-    pickField(raw, "Screening Results", "screeningResults", "Background Status") ||
-    "Pending";
+    pickField(raw, "Screening Results", "screeningResults") || "Pending";
   const notes = pickField(raw, "Raw Notes", "initialMessage", "Notes", "Message");
+  const backgroundReport = pickField(
+    raw,
+    "BackgroundReport",
+    "Background Report",
+    "Background Check Report"
+  );
+  const socialReport = pickField(raw, "SocialReport", "Social Report");
   const grokReport = pickField(
     raw,
     "Grok OSINT Report",
     "Grok Report",
     "OSINT Report",
-    "Background Report",
-    "Background Check Report",
     "grokOsintReport",
     "osintDossier"
   );
+  const reportText = [screening, grokReport, backgroundReport, socialReport]
+    .filter(Boolean)
+    .join("\n");
+
+  const rating =
+    readRiskRating(screening) ||
+    readRiskRating(grokReport) ||
+    readRiskRating(backgroundReport) ||
+    readRiskRating(raw["BackgroundReport"]) ||
+    readRiskRating(socialReport) ||
+    readRiskRating(raw["SocialReport"]) ||
+    readRiskRating(reportText);
 
   let osintStatus = "INCOMPLETE";
-  const screeningLower = String(screening + " " + grokReport).toLowerCase();
-  if (
-    screeningLower.includes("flag") ||
-    screeningLower.includes("fail") ||
-    screeningLower.includes("high risk")
-  ) {
-    osintStatus = "FLAGGED";
-  } else if (
-    screeningLower.includes("clear") ||
-    screeningLower.includes("pass") ||
-    screeningLower.includes("approved") ||
-    screeningLower.includes("low risk") ||
-    columnId === "WAITING_TO_SCHEDULE" ||
-    columnId === "TOUR_SCHEDULED" ||
-    columnId === "APPROVED"
-  ) {
-    osintStatus = "CLEAR";
-  } else if (columnId === "RUNNING_BACKGROUND") {
-    osintStatus = "INCOMPLETE";
-  }
+  if (rating === "HIGH") osintStatus = "FLAGGED";
+  else if (rating === "LOW") osintStatus = "CLEAR";
+  else if (rating === "MEDIUM") osintStatus = "REVIEW";
+  else if (columnId === "RUNNING_BACKGROUND") osintStatus = "INCOMPLETE";
+
+  const riskLevel =
+    rating ||
+    (osintStatus === "FLAGGED"
+      ? "HIGH"
+      : osintStatus === "CLEAR"
+        ? "LOW"
+        : osintStatus === "REVIEW"
+          ? "MEDIUM"
+          : "");
+
+  const stage = botStage(raw);
 
   return {
     id: String(rowNumber || raw.id || `${name}-${email}-${phone}`),
@@ -198,6 +250,7 @@ function normalizeLead(raw: any): LiveLead {
     phone,
     status: columnId,
     sheetStatus: COLUMN_TO_STATUS[columnId] || "New Lead",
+    backgroundStage: stage || "Not started",
     source: email.includes("spareroom")
       ? "SPAREROOM"
       : email.includes("craigslist")
@@ -210,18 +263,18 @@ function normalizeLead(raw: any): LiveLead {
     screeningResults: screening,
     timestamp: pickField(raw, "Timestamp", "timestamp"),
     osintStatus,
-    osintDossier: grokReport
-      ? grokReport
+    osintDossier: grokReport || backgroundReport
+      ? grokReport || backgroundReport
       : JSON.stringify({
-          riskLevel:
-            osintStatus === "FLAGGED" ? "HIGH" : osintStatus === "CLEAR" ? "LOW" : "MEDIUM",
+          riskLevel: riskLevel || "MEDIUM",
           summary: screening,
           propertyInterest: pickField(raw, "Property Interest"),
           moveInDate: pickField(raw, "Move In Date", "Move-In Date"),
           rawNotes: notes,
         }),
     grokOsintReport: grokReport,
-    backgroundReport: pickField(raw, "Background Report", "Background Check Report"),
+    backgroundReport,
+    socialReport,
     assignedManager: pickField(raw, "AssignedManager", "Assigned Manager", "assignedManager"),
     managerColor: pickField(raw, "ManagerColor", "Manager Color", "managerColor"),
   };
@@ -725,6 +778,7 @@ export const PipelineView: React.FC<PipelineViewProps> = ({
                         stageLeads.map((lead) => {
                           const isFlagged = lead.osintStatus === "FLAGGED";
                           const isClear = lead.osintStatus === "CLEAR";
+                          const isReview = lead.osintStatus === "REVIEW";
                           const isDragging = draggedLeadId === lead.id;
                           const isScreening = lead.status === "RUNNING_BACKGROUND";
 
@@ -766,10 +820,18 @@ export const PipelineView: React.FC<PipelineViewProps> = ({
                                           ? "bg-terracotta-700/20 text-terracotta-500 border-terracotta-600/30"
                                           : isClear
                                             ? "bg-emerald-800/30 text-emerald-300 border-emerald-600/30"
-                                            : "bg-slate-800/40 text-slate-300 border-slate-600/30"
+                                            : isReview
+                                              ? "bg-amber-800/30 text-amber-300 border-amber-600/30"
+                                              : "bg-slate-800/40 text-slate-300 border-slate-600/30"
                                       }`}
                                     >
-                                      {isFlagged ? "Flagged" : isClear ? "Clear" : "Pending"}
+                                      {isFlagged
+                                        ? "Flagged"
+                                        : isClear
+                                          ? "Clear"
+                                          : isReview
+                                            ? "Review"
+                                            : "Pending"}
                                     </span>
                                   )}
                                 </div>

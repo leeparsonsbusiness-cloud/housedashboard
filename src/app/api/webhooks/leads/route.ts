@@ -1,9 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { runOsintScreening } from "@/lib/osint";
-import { sendApplicantAutoReply, sendDossierReportToLee, LEE_BUSINESS_EMAIL } from "@/lib/email";
+import { sendApplicantAutoReply, LEE_BUSINESS_EMAIL } from "@/lib/email";
 
 export const dynamic = "force-dynamic";
+
+function isInternalLeadEmail(email?: string | null) {
+  const e = String(email || "")
+    .trim()
+    .toLowerCase();
+  return (
+    e === "leeparsonsbusiness@gmail.com" || e === "bohemianoasislodge@gmail.com"
+  );
+}
 
 export async function POST(req: NextRequest) {
   try {
@@ -24,9 +33,19 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    if (isInternalLeadEmail(email)) {
+      return NextResponse.json(
+        {
+          error:
+            "Skipped: management inbox addresses cannot be ingested as applicant leads.",
+        },
+        { status: 400 }
+      );
+    }
+
     const currentMonthBatch = new Date().toISOString().slice(0, 7); // e.g. "2026-08"
 
-    // 1. Run Automated Background OSINT Screening
+    // 1. Run Automated Background OSINT Screening (local/prisma path only)
     const osint = await runOsintScreening(name, phone, email, message);
 
     // 2. Store lead under LEADS column
@@ -46,24 +65,26 @@ export async function POST(req: NextRequest) {
       },
     });
 
-    // 3. Dispatch Email Auto-Reply to Applicant (if email provided)
+    // 3. Dispatch Email Auto-Reply to Applicant only (if email provided)
     let autoReplyResult: any = null;
-    if (lead.email) {
+    if (lead.email && !isInternalLeadEmail(lead.email)) {
       autoReplyResult = await sendApplicantAutoReply(lead.email, lead.name);
     }
 
-    // 4. Dispatch Full Background Dossier Report to Lee's Email
-    const dossierResult = await sendDossierReportToLee(lead, osint);
+    // 4. Do NOT email management here.
+    // Sheet bots set BackgroundStatus → "Summary Ready"; Apps Script
+    // checkAndNotifyReadyLeads() sends exactly one alert and stamps notified=Yes.
 
     return NextResponse.json(
       {
         success: true,
-        message: `Lead ingested! Email auto-reply sent to applicant and dossier report dispatched to ${LEE_BUSINESS_EMAIL}.`,
+        message:
+          "Lead ingested. Applicant auto-reply sent when email present. Management is NOT emailed until BackgroundStatus is Summary Ready (Apps Script).",
         lead,
         emailOutreach: {
-          applicantSent: !!lead.email,
+          applicantSent: !!(lead.email && autoReplyResult),
           managerRecipient: LEE_BUSINESS_EMAIL,
-          dossierStatus: "DISPATCHED",
+          dossierStatus: "DEFERRED_UNTIL_SUMMARY_READY",
         },
         osint,
       },

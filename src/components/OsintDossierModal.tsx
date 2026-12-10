@@ -21,7 +21,7 @@ import {
 import { toast } from "sonner";
 import { postSheetAction } from "@/lib/sheetsApi";
 import type { ManagerProfile } from "@/lib/auth";
-import type { LiveLead } from "@/components/PipelineView";
+import { readRiskRating, type LiveLead } from "@/components/PipelineView";
 
 interface OsintDossierModalProps {
   isOpen: boolean;
@@ -43,40 +43,55 @@ function leadSheetPayload(lead: LiveLead, extra: Record<string, unknown> = {}) {
   };
 }
 
+function riskLevelFromOsint(status?: string): string {
+  if (status === "FLAGGED") return "HIGH";
+  if (status === "CLEAR") return "LOW";
+  if (status === "REVIEW") return "MEDIUM";
+  return "";
+}
+
 function parseDossier(lead: LiveLead | null): Record<string, any> {
   if (!lead) return {};
   // Prefer live Grok OSINT report text / JSON from the sheet
   const rawReport =
     lead.grokOsintReport ||
     lead.backgroundReport ||
+    lead.socialReport ||
     lead.osintDossier ||
     "";
+  const ratingFromText =
+    readRiskRating(lead.screeningResults) ||
+    readRiskRating(lead.grokOsintReport) ||
+    readRiskRating(lead.backgroundReport) ||
+    readRiskRating(lead.socialReport) ||
+    readRiskRating(rawReport);
+  const fallbackLevel = ratingFromText || riskLevelFromOsint(lead.osintStatus) || "MEDIUM";
+
   if (!rawReport) {
     return {
       summary: lead.screeningResults || "Pending background check.",
-      riskLevel:
-        lead.osintStatus === "FLAGGED"
-          ? "HIGH"
-          : lead.osintStatus === "CLEAR"
-            ? "LOW"
-            : "MEDIUM",
+      riskLevel: fallbackLevel,
     };
   }
   try {
     const parsed = typeof rawReport === "string" ? JSON.parse(rawReport) : rawReport;
-    if (parsed && typeof parsed === "object") return parsed as Record<string, any>;
+    if (parsed && typeof parsed === "object") {
+      return {
+        ...(parsed as Record<string, any>),
+        riskLevel:
+          (parsed as any).riskLevel ||
+          ratingFromText ||
+          riskLevelFromOsint(lead.osintStatus) ||
+          "MEDIUM",
+      };
+    }
   } catch {
     /* plain-text Grok report */
   }
   return {
     summary: String(rawReport),
     rawReport: String(rawReport),
-    riskLevel:
-      lead.osintStatus === "FLAGGED"
-        ? "HIGH"
-        : lead.osintStatus === "CLEAR"
-          ? "LOW"
-          : "MEDIUM",
+    riskLevel: fallbackLevel,
   };
 }
 
@@ -98,7 +113,9 @@ export const OsintDossierModal: React.FC<OsintDossierModalProps> = ({
   const dossier = parseDossier(lead);
   const isFlagged = lead.osintStatus === "FLAGGED" || dossier.riskLevel === "HIGH";
   const isClear = lead.osintStatus === "CLEAR" || dossier.riskLevel === "LOW";
+  const isReview = lead.osintStatus === "REVIEW" || dossier.riskLevel === "MEDIUM";
   const isScreening = lead.status === "RUNNING_BACKGROUND";
+  const backgroundLabel = lead.backgroundStage || lead.sheetStatus;
   const alreadyClaimed = !!lead.assignedManager;
   const canClaim =
     !!activeManager &&
@@ -263,18 +280,22 @@ export const OsintDossierModal: React.FC<OsintDossierModalProps> = ({
                       ? "bg-rose-500/20 text-rose-300 border-rose-500/40"
                       : isClear
                         ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
-                        : isScreening
-                          ? "bg-amber-500/20 text-amber-300 border-amber-500/40 animate-pulse"
-                          : "bg-slate-500/20 text-slate-300 border-slate-500/40"
+                        : isReview
+                          ? "bg-amber-500/20 text-amber-300 border-amber-500/40"
+                          : isScreening
+                            ? "bg-amber-500/20 text-amber-300 border-amber-500/40 animate-pulse"
+                            : "bg-slate-500/20 text-slate-300 border-slate-500/40"
                   }`}
                 >
                   {isFlagged
                     ? "FLAGGED RISK"
                     : isClear
                       ? "CHECK COMPLETE"
-                      : isScreening
-                        ? "BOT SCREENING…"
-                        : "PENDING"}
+                      : lead.osintStatus === "REVIEW"
+                        ? "REVIEW"
+                        : isScreening
+                          ? "BOT SCREENING…"
+                          : "PENDING"}
                 </span>
                 {lead.assignedManager && (
                   <span
@@ -293,7 +314,7 @@ export const OsintDossierModal: React.FC<OsintDossierModalProps> = ({
                 )}
               </div>
               <p className="text-xs text-warmstone-400 mt-0.5">
-                Live background dossier · {lead.sheetStatus} · {lead.source}
+                Live background dossier · {backgroundLabel} · {lead.source}
               </p>
             </div>
           </div>
@@ -344,7 +365,7 @@ export const OsintDossierModal: React.FC<OsintDossierModalProps> = ({
             <Cpu className={`w-4 h-4 ${isScreening ? "text-amber-400 animate-pulse" : "text-sky-400"}`} />
             <span>
               Background status:{" "}
-              <strong className="text-sand-100">{lead.sheetStatus}</strong>
+              <strong className="text-sand-100">{backgroundLabel}</strong>
               {isScreening && (
                 <span className="ml-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 text-[10px] font-bold animate-pulse">
                   Bot Screening…
@@ -376,17 +397,26 @@ export const OsintDossierModal: React.FC<OsintDossierModalProps> = ({
                   isFlagged ? "text-rose-400" : isClear ? "text-emerald-400" : "text-amber-400"
                 }`}
               >
-                {dossier.riskScore || (isFlagged ? 90 : isClear ? 10 : 25)}
+                {dossier.riskScore ||
+                  (isFlagged
+                    ? 90
+                    : isClear
+                      ? 10
+                      : lead.osintStatus === "REVIEW"
+                        ? 50
+                        : 25)}
               </span>
               <span className="text-warmstone-500 text-sm">/ 100</span>
               <span
                 className={`text-xs px-2 py-0.5 rounded font-bold uppercase ${
                   isFlagged
                     ? "bg-rose-500/20 text-rose-400"
-                    : "bg-emerald-500/20 text-emerald-400"
+                    : isClear
+                      ? "bg-emerald-500/20 text-emerald-400"
+                      : "bg-amber-500/20 text-amber-400"
                 }`}
               >
-                {dossier.riskLevel || (isFlagged ? "HIGH" : "LOW")} Risk
+                {dossier.riskLevel || (isFlagged ? "HIGH" : isClear ? "LOW" : "MEDIUM")} Risk
               </span>
             </div>
           </div>
