@@ -32,7 +32,17 @@ async function main() {
     data: {
       name: "WEST's Bohemian USC Mansion",
       address: "5230 Magnolia Blvd, West Adams / Los Angeles, CA 90018",
-      imageUrl: "https://images.unsplash.com/photo-1600585154526-990dced4db0d?w=1200&auto=format&fit=crop&q=80",
+      imageUrl: "/properties/west-adams.jpg",
+      totalRooms: 6,
+    },
+  });
+
+  // 3. Fig House (seed image for local/prisma path)
+  await prisma.property.create({
+    data: {
+      name: "Fig House",
+      address: "Los Angeles, CA",
+      imageUrl: "/properties/fig-house.jpg",
       totalRooms: 6,
     },
   });

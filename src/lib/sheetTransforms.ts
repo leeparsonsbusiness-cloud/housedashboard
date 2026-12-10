@@ -21,16 +21,14 @@ export const PROPERTY_CATALOG = [
     name: "WEST's Bohemian USC Mansion",
     match: (name: string) => /west|adams|usc/i.test(name),
     address: "5230 Magnolia Blvd, West Adams / Los Angeles, CA 90018",
-    imageUrl:
-      "https://images.unsplash.com/photo-1600585154526-990dced4db0d?w=1200&auto=format&fit=crop&q=80",
+    imageUrl: "/properties/west-adams.jpg",
   },
   {
     id: "fig",
     name: "Fig House",
     match: (name: string) => /fig/i.test(name),
     address: "Los Angeles, CA",
-    imageUrl:
-      "https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?w=1200&auto=format&fit=crop&q=80",
+    imageUrl: "/properties/fig-house.jpg",
   },
 ] as const;
 
