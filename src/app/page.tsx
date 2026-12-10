@@ -8,9 +8,9 @@ import { LedgerView } from "@/components/LedgerView";
 import { MaintenanceView } from "@/components/MaintenanceView";
 import { MgmtRemindersView } from "@/components/MgmtRemindersView";
 import { PropertyDrawer } from "@/components/PropertyDrawer";
-import { OsintDossierModal } from "@/components/OsintDossierModal";
 import { AssignPaymentModal } from "@/components/AssignPaymentModal";
 import { CsvImportModal } from "@/components/CsvImportModal";
+import { AddTenantModal } from "@/components/AddTenantModal";
 import { PinLoginModal } from "@/components/PinLoginModal";
 import { Loader2, CloudOff } from "lucide-react";
 import { toast } from "sonner";
@@ -23,13 +23,23 @@ import {
   normalizeReminder,
   normalizeTenant,
 } from "@/lib/sheetTransforms";
-import { AUTH_STORAGE, AppRole } from "@/lib/auth";
+import {
+  AUTH_STORAGE,
+  AppRole,
+  AuthSession,
+  ManagerProfile,
+  loadManagerSession,
+  persistManagerSession,
+} from "@/lib/auth";
 
 export default function Home() {
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
   const [authChecked, setAuthChecked] = useState<boolean>(false);
-  const [currentTab, setCurrentTab] = useState<"PROPERTIES" | "PIPELINE" | "LEDGER" | "MAINTENANCE" | "REMINDERS">("PROPERTIES");
+  const [currentTab, setCurrentTab] = useState<
+    "PROPERTIES" | "PIPELINE" | "LEDGER" | "MAINTENANCE" | "REMINDERS"
+  >("PROPERTIES");
   const [activeRole, setActiveRole] = useState<AppRole>("MANAGER");
+  const [activeManager, setActiveManager] = useState<ManagerProfile | null>(null);
   const [arcadeMode, setArcadeMode] = useState<boolean>(false);
   const [elevatePromptOpen, setElevatePromptOpen] = useState(false);
 
@@ -46,10 +56,10 @@ export default function Home() {
 
   // Modals / Drawers
   const [selectedProperty, setSelectedProperty] = useState<any | null>(null);
-  const [selectedLeadForDossier, setSelectedLeadForDossier] = useState<any | null>(null);
   const [assignAlert, setAssignAlert] = useState<any | null>(null);
   const [assignTransaction, setAssignTransaction] = useState<any | null>(null);
   const [isCsvImportOpen, setIsCsvImportOpen] = useState<boolean>(false);
+  const [isAddTenantOpen, setIsAddTenantOpen] = useState<boolean>(false);
 
   useEffect(() => {
     const savedAuth =
@@ -63,6 +73,9 @@ export default function Home() {
     if (savedAuth === "true") {
       setIsAuthenticated(true);
       if (savedRole === "OWNER" || savedRole === "MANAGER") setActiveRole(savedRole);
+      if (savedRole === "MANAGER") {
+        setActiveManager(loadManagerSession());
+      }
     }
     if (savedArcade === "true") setArcadeMode(true);
     setAuthChecked(true);
@@ -85,17 +98,24 @@ export default function Home() {
     }
   };
 
-  const handleLogin = (role: AppRole) => {
+  const handleLogin = (session: AuthSession) => {
     setIsAuthenticated(true);
-    persistRole(role);
+    persistRole(session.role);
     setElevatePromptOpen(false);
     if (typeof window !== "undefined") {
       sessionStorage.setItem(AUTH_STORAGE.auth, "true");
     }
-    if (role === "MANAGER" && (currentTab === "LEDGER" || currentTab === "REMINDERS")) {
+    if (session.role === "MANAGER" && session.manager) {
+      setActiveManager(session.manager);
+      persistManagerSession(session.manager);
+    } else {
+      setActiveManager(null);
+      persistManagerSession(null);
+    }
+    if (session.role === "MANAGER" && (currentTab === "LEDGER" || currentTab === "REMINDERS")) {
       setCurrentTab("PROPERTIES");
     }
-    if (role === "OWNER" && currentTab === "PIPELINE") {
+    if (session.role === "OWNER" && currentTab === "PIPELINE") {
       setCurrentTab("PROPERTIES");
     }
   };
@@ -104,9 +124,10 @@ export default function Home() {
     setIsAuthenticated(false);
     setElevatePromptOpen(false);
     setSelectedProperty(null);
+    setActiveManager(null);
     if (typeof window !== "undefined") {
       sessionStorage.removeItem(AUTH_STORAGE.auth);
-      // Keep last role as preference for the PIN screen selection feel, but clear auth
+      persistManagerSession(null);
     }
   };
 
@@ -119,12 +140,25 @@ export default function Home() {
       return;
     }
 
+    // Owner → Manager: keep last manager session if present, else force re-login for attribution
+    if (role === "MANAGER" && activeRole === "OWNER") {
+      const saved = loadManagerSession();
+      if (!saved) {
+        setIsAuthenticated(false);
+        sessionStorage.removeItem(AUTH_STORAGE.auth);
+        toast.info("Enter your Manager PIN so tours & XP are attributed correctly.");
+        return;
+      }
+      setActiveManager(saved);
+    }
+
     persistRole(role);
     if (role === "MANAGER" && (currentTab === "LEDGER" || currentTab === "REMINDERS")) {
       setCurrentTab("PROPERTIES");
     }
     if (role === "OWNER" && currentTab === "PIPELINE") {
       setCurrentTab("PROPERTIES");
+      setActiveManager(null);
     }
   };
 
@@ -137,7 +171,8 @@ export default function Home() {
 
   const fetchAllData = useCallback(async () => {
     try {
-      const data = await fetchDashboard();
+      const roleParam = activeRole === "OWNER" ? "owner" : "manager";
+      const data = await fetchDashboard(roleParam);
 
       setBackendPending(data.backendPending);
       setMissingModules(data.missingModules);
@@ -148,7 +183,6 @@ export default function Home() {
       const uiReminders = data.reminders.map(normalizeReminder);
       const uiProperties = buildPropertiesFromTenants(data.tenants, data.maintenance);
 
-      // Attach collected rent from payments onto property stats
       const enriched = uiProperties.map((prop) => {
         const collected = uiPayments
           .filter((p) => p.property?.id === prop.id && p.status === "PAID")
@@ -177,7 +211,6 @@ export default function Home() {
     } catch (e) {
       console.error("Error loading live dashboard data:", e);
       toast.error("Failed to sync live lodge data from Google Sheets.");
-      // Still render empty shell so UI never crashes
       setProperties(buildPropertiesFromTenants([], []));
       setTenants([]);
       setTransactions([]);
@@ -188,13 +221,13 @@ export default function Home() {
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [activeRole]);
 
   useEffect(() => {
     if (isAuthenticated) {
       fetchAllData();
     }
-  }, [isAuthenticated, fetchAllData]);
+  }, [isAuthenticated, activeRole, fetchAllData]);
 
   const handleOpenAssignPaymentFromAlert = (alert: any) => {
     setAssignAlert(alert);
@@ -236,6 +269,7 @@ export default function Home() {
         currentTab={currentTab}
         onTabChange={setCurrentTab}
         activeRole={activeRole}
+        activeManager={activeManager}
         onRoleChange={handleRoleChange}
         urgentAlertsCount={alerts.length}
         onLock={handleLock}
@@ -270,10 +304,11 @@ export default function Home() {
             onOpenAssignPayment={handleOpenAssignPaymentFromAlert}
             onOpenMaintenanceModal={() => setCurrentTab("MAINTENANCE")}
             onOpenCsvImport={() => setIsCsvImportOpen(true)}
+            onOpenAddTenant={() => setIsAddTenantOpen(true)}
             onRefresh={fetchAllData}
           />
         ) : currentTab === "PIPELINE" && activeRole === "MANAGER" ? (
-          <PipelineView onOpenDossier={(lead) => setSelectedLeadForDossier(lead)} />
+          <PipelineView activeManager={activeManager} />
         ) : currentTab === "REMINDERS" && activeRole === "OWNER" ? (
           <MgmtRemindersView reminders={reminders} onRefresh={fetchAllData} />
         ) : currentTab === "LEDGER" && activeRole === "OWNER" ? (
@@ -298,18 +333,13 @@ export default function Home() {
         onClose={() => setSelectedProperty(null)}
         property={selectedProperty}
         activeRole={activeRole}
+        payments={transactions}
         onRefresh={fetchAllData}
         onOpenMaintenanceModal={() => {
           setSelectedProperty(null);
           setCurrentTab("MAINTENANCE");
         }}
-      />
-
-      <OsintDossierModal
-        isOpen={!!selectedLeadForDossier}
-        onClose={() => setSelectedLeadForDossier(null)}
-        lead={selectedLeadForDossier}
-        onStatusUpdate={() => {}}
+        onOpenAddTenant={() => setIsAddTenantOpen(true)}
       />
 
       <AssignPaymentModal
@@ -328,6 +358,13 @@ export default function Home() {
         isOpen={isCsvImportOpen}
         onClose={() => setIsCsvImportOpen(false)}
         onSuccess={fetchAllData}
+      />
+
+      <AddTenantModal
+        isOpen={isAddTenantOpen}
+        onClose={() => setIsAddTenantOpen(false)}
+        onSuccess={fetchAllData}
+        defaultProperty={selectedProperty?.name}
       />
     </div>
   );

@@ -3,11 +3,16 @@
 import React, { useState } from "react";
 import { ShieldCheck, KeyRound, ArrowRight, Home, Lock } from "lucide-react";
 import { toast } from "sonner";
-import { AppRole, resolveRoleFromPin, verifyPin } from "@/lib/auth";
+import {
+  AppRole,
+  AuthSession,
+  getManagerDirectory,
+  resolveLoginFromPin,
+  verifyOwnerPin,
+} from "@/lib/auth";
 
 interface PinLoginModalProps {
-  onLogin: (role: AppRole) => void;
-  /** When elevating Manager → Geo's View, only accept Owner PIN */
+  onLogin: (session: AuthSession) => void;
   mode?: "login" | "elevate";
   onCancelElevate?: () => void;
 }
@@ -23,40 +28,44 @@ export const PinLoginModal: React.FC<PinLoginModalProps> = ({
   );
   const [error, setError] = useState("");
   const isElevate = mode === "elevate";
+  const managers = getManagerDirectory();
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const cleanPin = pin.trim();
 
     if (isElevate) {
-      if (verifyPin(cleanPin, "OWNER")) {
+      if (verifyOwnerPin(cleanPin)) {
         toast.success("Owner access granted — Geo's View unlocked.");
-        onLogin("OWNER");
+        onLogin({ role: "OWNER", manager: null });
         return;
       }
       setError("Incorrect Owner PIN. Financials remain locked.");
       return;
     }
 
-    // Prefer explicit role + matching PIN; also allow auto-detect if PIN matches the other role
-    if (verifyPin(cleanPin, selectedRole)) {
-      toast.success(
-        `Authenticated as ${selectedRole === "OWNER" ? "Geo (Owner)" : "Manager"}`
-      );
-      onLogin(selectedRole);
+    const session = resolveLoginFromPin(cleanPin);
+    if (!session) {
+      setError("Invalid PIN.");
       return;
     }
 
-    const resolved = resolveRoleFromPin(cleanPin);
-    if (resolved) {
-      toast.success(
-        `Authenticated as ${resolved === "OWNER" ? "Geo (Owner)" : "Manager"}`
-      );
-      onLogin(resolved);
+    // Soft preference: if they selected Owner but entered a manager pin, still allow
+    if (selectedRole === "OWNER" && session.role !== "OWNER") {
+      setError("That PIN belongs to a Manager. Select Manager, or enter Geo's Owner PIN.");
+      return;
+    }
+    if (selectedRole === "MANAGER" && session.role !== "MANAGER") {
+      setError("That PIN is Geo's Owner PIN. Select Geo's View, or enter a Manager PIN.");
       return;
     }
 
-    setError("Invalid PIN for the selected role.");
+    if (session.role === "OWNER") {
+      toast.success("Authenticated as Geo (Owner)");
+    } else {
+      toast.success(`Authenticated as ${session.manager?.name || "Manager"}`);
+    }
+    onLogin(session);
   };
 
   return (
@@ -123,10 +132,31 @@ export const PinLoginModal: React.FC<PinLoginModalProps> = ({
           </div>
         )}
 
+        {!isElevate && selectedRole === "MANAGER" && (
+          <div className="flex flex-wrap justify-center gap-2 text-[10px]">
+            {managers.map((m) => (
+              <span
+                key={m.id}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-warmstone-700 bg-warmstone-950 text-warmstone-300"
+              >
+                <span
+                  className="w-2 h-2 rounded-full"
+                  style={{ backgroundColor: m.color }}
+                />
+                {m.name} · {m.colorLabel}
+              </span>
+            ))}
+          </div>
+        )}
+
         <form onSubmit={handleSubmit} className="space-y-4 text-xs text-left">
           <div>
             <label className="block font-semibold uppercase tracking-wider text-warmstone-400 mb-1.5 text-[11px]">
-              {isElevate ? "Owner Access Passcode" : "Access Passcode"}
+              {isElevate
+                ? "Owner Access Passcode"
+                : selectedRole === "OWNER"
+                  ? "Geo Owner PIN"
+                  : "Manager PIN"}
             </label>
             <div className="relative">
               <KeyRound className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-warmstone-500" />

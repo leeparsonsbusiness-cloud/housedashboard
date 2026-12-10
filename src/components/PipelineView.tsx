@@ -17,12 +17,16 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { fetchDashboard, postSheetAction } from "@/lib/sheetsApi";
+import { OsintDossierModal } from "@/components/OsintDossierModal";
+import type { ManagerProfile } from "@/lib/auth";
 
 /** Sheet Status labels → Kanban column IDs */
 const STATUS_TO_COLUMN: Record<string, string> = {
   "New Lead": "NEW_LEAD",
+  "New Inquiry": "NEW_LEAD",
   "Running Background": "RUNNING_BACKGROUND",
   "Waiting to Schedule": "WAITING_TO_SCHEDULE",
+  "Check Complete": "WAITING_TO_SCHEDULE",
   "Tour Scheduled": "TOUR_SCHEDULED",
   Approved: "APPROVED",
   Denied: "DENIED",
@@ -40,38 +44,44 @@ const COLUMN_TO_STATUS: Record<string, string> = {
 const PIPELINE_STAGES = [
   {
     id: "NEW_LEAD",
-    label: "New Lead",
-    color: "border-amber-700/40 bg-amber-950/30 text-amber-300",
-    desc: "Inbound inquiries & auto-responses",
+    label: "New Inquiry",
+    color: "border-slate-500/50 bg-slate-900/50 text-slate-300",
+    accent: "#64748B",
+    desc: "Inbound inquiries awaiting triage",
   },
   {
     id: "RUNNING_BACKGROUND",
     label: "Running Background",
-    color: "border-terracotta-600/40 bg-terracotta-700/10 text-terracotta-500",
-    desc: "OSINT carrier & court check in progress",
+    color: "border-amber-500/50 bg-amber-950/40 text-amber-300",
+    accent: "#F59E0B",
+    desc: "Grok OSINT bot screening in progress",
   },
   {
     id: "WAITING_TO_SCHEDULE",
-    label: "Waiting to Schedule",
-    color: "border-sand-400/30 bg-warmstone-850 text-sand-300",
-    desc: "Clean background; awaiting walkthrough time",
+    label: "Check Complete",
+    color: "border-emerald-500/50 bg-emerald-950/40 text-emerald-300",
+    accent: "#10B981",
+    desc: "Background clear — ready to claim a tour",
   },
   {
     id: "TOUR_SCHEDULED",
     label: "Tour Scheduled",
-    color: "border-oasis-600/40 bg-oasis-950/40 text-oasis-300",
-    desc: "In-person tour booked with Lee",
+    color: "border-blue-500/50 bg-blue-950/40 text-blue-300",
+    accent: "#3B82F6",
+    desc: "In-person tour booked with a manager",
   },
   {
     id: "APPROVED",
     label: "Approved",
-    color: "border-oasis-500/40 bg-oasis-900/40 text-oasis-300",
+    color: "border-green-500/50 bg-green-950/40 text-green-300",
+    accent: "#22C55E",
     desc: "Toured & approved for lease",
   },
   {
     id: "DENIED",
     label: "Denied",
     color: "border-warmstone-600/50 bg-warmstone-900 text-warmstone-400",
+    accent: "#78716C",
     desc: "Flagged or rejected",
   },
 ];
@@ -82,7 +92,7 @@ export type LiveLead = {
   name: string;
   email: string;
   phone: string;
-  status: string; // column id
+  status: string;
   sheetStatus: string;
   source: string;
   initialMessage: string;
@@ -92,10 +102,15 @@ export type LiveLead = {
   timestamp: string;
   osintStatus?: string;
   osintDossier?: string;
+  grokOsintReport?: string;
+  backgroundReport?: string;
+  assignedManager?: string;
+  managerColor?: string;
 };
 
 interface PipelineViewProps {
-  onOpenDossier: (lead: LiveLead) => void;
+  activeManager?: ManagerProfile | null;
+  onOpenDossier?: (lead: LiveLead) => void;
   onLeadStatusChange?: (lead: LiveLead, newStatus: string) => void;
 }
 
@@ -104,25 +119,56 @@ function mapSheetStatusToColumn(status: unknown): string {
   return STATUS_TO_COLUMN[raw] || "NEW_LEAD";
 }
 
+function pickField(raw: any, ...keys: string[]): string {
+  for (const key of keys) {
+    if (raw[key] !== undefined && raw[key] !== null && String(raw[key]).trim() !== "") {
+      return String(raw[key]);
+    }
+  }
+  return "";
+}
+
 function normalizeLead(raw: any): LiveLead {
   const sheetStatus = String(raw.Status || "").trim() || "New Lead";
   const columnId = mapSheetStatusToColumn(sheetStatus);
   const name = raw["Full Name"] || raw.name || "Unknown";
   const email = raw.Email || raw.email || "";
   const phone = raw.Phone || raw.phone || "Not provided";
-  const screening = raw["Screening Results"] || raw.screeningResults || "Pending";
-  const notes = raw["Raw Notes"] || raw.initialMessage || "";
+  const screening =
+    pickField(raw, "Screening Results", "screeningResults", "Background Status") ||
+    "Pending";
+  const notes = pickField(raw, "Raw Notes", "initialMessage", "Notes", "Message");
+  const grokReport = pickField(
+    raw,
+    "Grok OSINT Report",
+    "Grok Report",
+    "OSINT Report",
+    "Background Report",
+    "Background Check Report",
+    "grokOsintReport",
+    "osintDossier"
+  );
 
   let osintStatus = "INCOMPLETE";
-  const screeningLower = String(screening).toLowerCase();
-  if (screeningLower.includes("flag") || screeningLower.includes("fail")) {
+  const screeningLower = String(screening + " " + grokReport).toLowerCase();
+  if (
+    screeningLower.includes("flag") ||
+    screeningLower.includes("fail") ||
+    screeningLower.includes("high risk")
+  ) {
     osintStatus = "FLAGGED";
   } else if (
     screeningLower.includes("clear") ||
     screeningLower.includes("pass") ||
-    screeningLower.includes("approved")
+    screeningLower.includes("approved") ||
+    screeningLower.includes("low risk") ||
+    columnId === "WAITING_TO_SCHEDULE" ||
+    columnId === "TOUR_SCHEDULED" ||
+    columnId === "APPROVED"
   ) {
     osintStatus = "CLEAR";
+  } else if (columnId === "RUNNING_BACKGROUND") {
+    osintStatus = "INCOMPLETE";
   }
 
   return {
@@ -137,24 +183,51 @@ function normalizeLead(raw: any): LiveLead {
       ? "SPAREROOM"
       : email.includes("craigslist")
         ? "CRAIGSLIST"
-        : "INBOUND",
+        : pickField(raw, "Source", "source") || "INBOUND",
     initialMessage: notes,
-    propertyInterest: raw["Property Interest"] || raw.propertyInterest || "General",
-    moveInDate: raw["Move In Date"] || raw.moveInDate || "Flexible",
+    propertyInterest:
+      pickField(raw, "Property Interest", "propertyInterest") || "General",
+    moveInDate: pickField(raw, "Move In Date", "Move-In Date", "moveInDate") || "Flexible",
     screeningResults: screening,
-    timestamp: raw.Timestamp || raw.timestamp || "",
+    timestamp: pickField(raw, "Timestamp", "timestamp"),
     osintStatus,
-    osintDossier: JSON.stringify({
-      riskLevel: osintStatus === "FLAGGED" ? "HIGH" : osintStatus === "CLEAR" ? "LOW" : "MEDIUM",
-      summary: screening,
-      propertyInterest: raw["Property Interest"] || "",
-      moveInDate: raw["Move In Date"] || "",
-      rawNotes: notes,
-    }),
+    osintDossier: grokReport
+      ? grokReport
+      : JSON.stringify({
+          riskLevel:
+            osintStatus === "FLAGGED" ? "HIGH" : osintStatus === "CLEAR" ? "LOW" : "MEDIUM",
+          summary: screening,
+          propertyInterest: pickField(raw, "Property Interest"),
+          moveInDate: pickField(raw, "Move In Date", "Move-In Date"),
+          rawNotes: notes,
+        }),
+    grokOsintReport: grokReport,
+    backgroundReport: pickField(raw, "Background Report", "Background Check Report"),
+    assignedManager: pickField(raw, "AssignedManager", "Assigned Manager", "assignedManager"),
+    managerColor: pickField(raw, "ManagerColor", "Manager Color", "managerColor"),
   };
 }
 
+function computeManagerXp(leads: LiveLead[], managerName?: string | null) {
+  if (!managerName) {
+    return { totalXp: 0, level: 1, xpIntoLevel: 0, progress: 0, nextLevelAt: 500, tours: 0, approved: 0 };
+  }
+  const mine = leads.filter(
+    (l) => (l.assignedManager || "").toLowerCase() === managerName.toLowerCase()
+  );
+  const tours = mine.filter(
+    (l) => l.status === "TOUR_SCHEDULED" || l.status === "APPROVED"
+  ).length;
+  const approved = mine.filter((l) => l.status === "APPROVED").length;
+  const totalXp = tours * 100 + approved * 250;
+  const level = Math.floor(totalXp / 500) + 1;
+  const xpIntoLevel = totalXp % 500;
+  const progress = Math.min(100, (xpIntoLevel / 500) * 100);
+  return { totalXp, level, xpIntoLevel, progress, nextLevelAt: 500, tours, approved };
+}
+
 export const PipelineView: React.FC<PipelineViewProps> = ({
+  activeManager = null,
   onOpenDossier,
   onLeadStatusChange,
 }) => {
@@ -165,8 +238,8 @@ export const PipelineView: React.FC<PipelineViewProps> = ({
   const [isAddLeadModalOpen, setIsAddLeadModalOpen] = useState(false);
   const [draggedLeadId, setDraggedLeadId] = useState<string | null>(null);
   const [dragOverStage, setDragOverStage] = useState<string | null>(null);
+  const [selectedLead, setSelectedLead] = useState<LiveLead | null>(null);
 
-  // Form states (local ingest helper — kept for V1 ops)
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
@@ -179,7 +252,7 @@ export const PipelineView: React.FC<PipelineViewProps> = ({
     const silent = opts?.silent ?? false;
     if (!silent) setIsSyncing(true);
     try {
-      const data = await fetchDashboard();
+      const data = await fetchDashboard("manager");
       if (data?.status === "success") {
         setLeads(data.leads.map(normalizeLead));
         setLastSyncedAt(new Date());
@@ -202,25 +275,32 @@ export const PipelineView: React.FC<PipelineViewProps> = ({
     return () => clearInterval(interval);
   }, [syncLeads]);
 
-  const xpStats = useMemo(() => {
-    const loggedXp = leads.length * 100;
-    const approvedBonus = leads.filter((l) => l.status === "APPROVED").length * 250;
-    const totalXp = loggedXp + approvedBonus;
-    const level = Math.floor(totalXp / 500) + 1;
-    const xpIntoLevel = totalXp % 500;
-    const progress = Math.min(100, (xpIntoLevel / 500) * 100);
-    return { totalXp, level, xpIntoLevel, progress, nextLevelAt: 500 };
-  }, [leads]);
+  const xpStats = useMemo(
+    () => computeManagerXp(leads, activeManager?.name),
+    [leads, activeManager?.name]
+  );
 
-  const persistStatus = async (lead: LiveLead, newColumnId: string) => {
+  const openDossier = (lead: LiveLead) => {
+    setSelectedLead(lead);
+    onOpenDossier?.(lead);
+  };
+
+  const persistStatus = async (
+    lead: LiveLead,
+    newColumnId: string,
+    extra?: { assignedManager?: string; managerColor?: string }
+  ) => {
     const newSheetStatus = COLUMN_TO_STATUS[newColumnId] || "New Lead";
     const previous = leads;
 
-    // Optimistic UI
     const updated: LiveLead = {
       ...lead,
       status: newColumnId,
       sheetStatus: newSheetStatus,
+      ...(extra?.assignedManager !== undefined
+        ? { assignedManager: extra.assignedManager }
+        : {}),
+      ...(extra?.managerColor !== undefined ? { managerColor: extra.managerColor } : {}),
     };
     setLeads((prev) => prev.map((l) => (l.id === lead.id ? updated : l)));
     onLeadStatusChange?.(updated, newColumnId);
@@ -230,6 +310,12 @@ export const PipelineView: React.FC<PipelineViewProps> = ({
         action: "updateLead",
         rowNumber: lead.rowNumber,
         status: newSheetStatus,
+        ...(extra?.assignedManager
+          ? {
+              assignedManager: extra.assignedManager,
+              managerColor: extra.managerColor,
+            }
+          : {}),
       });
       const stageObj = PIPELINE_STAGES.find((s) => s.id === newColumnId);
       toast.success(`Moved ${lead.name} → ${stageObj?.label || newSheetStatus}`);
@@ -264,13 +350,22 @@ export const PipelineView: React.FC<PipelineViewProps> = ({
     if (!leadId) return;
     const lead = leads.find((l) => l.id === leadId);
     if (!lead || lead.status === targetStage) return;
-    await persistStatus(lead, targetStage);
+
+    const extras =
+      targetStage === "TOUR_SCHEDULED" && activeManager
+        ? { assignedManager: activeManager.name, managerColor: activeManager.color }
+        : undefined;
+    await persistStatus(lead, targetStage, extras);
   };
 
   const handleMoveViaSelect = async (leadId: string, newStage: string) => {
     const lead = leads.find((l) => l.id === leadId);
     if (!lead || lead.status === newStage) return;
-    await persistStatus(lead, newStage);
+    const extras =
+      newStage === "TOUR_SCHEDULED" && activeManager
+        ? { assignedManager: activeManager.name, managerColor: activeManager.color }
+        : undefined;
+    await persistStatus(lead, newStage, extras);
   };
 
   const handleAddLead = async (e: React.FormEvent) => {
@@ -331,29 +426,70 @@ export const PipelineView: React.FC<PipelineViewProps> = ({
     }
   };
 
+  const managerBarStyle = activeManager
+    ? {
+        background: `linear-gradient(90deg, ${activeManager.color}, ${activeManager.color}99)`,
+      }
+    : undefined;
+
   return (
     <div className="space-y-6">
-      {/* Manager Ops XP Bar */}
+      {/* Per-manager Ops XP Bar */}
       <div className="bg-warmstone-900 border border-warmstone-800 rounded-3xl p-4 shadow-lg">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-2xl bg-gradient-to-tr from-amber-700 to-terracotta-600 flex items-center justify-center border border-amber-600/40 shadow-md">
-              <Trophy className="w-4.5 h-4.5 text-sand-100" />
+            <div
+              className="w-9 h-9 rounded-2xl flex items-center justify-center border shadow-md"
+              style={{
+                background: activeManager
+                  ? `linear-gradient(135deg, ${activeManager.color}, ${activeManager.color}99)`
+                  : undefined,
+                borderColor: activeManager?.color || undefined,
+                ...(activeManager
+                  ? {}
+                  : {
+                      backgroundImage: "linear-gradient(to top right, #b45309, #c2410c)",
+                    }),
+              }}
+            >
+              <Trophy className="w-4 h-4 text-sand-100" />
             </div>
             <div>
-              <div className="text-xs font-serif font-bold text-sand-100 flex items-center gap-2">
-                Manager Ops XP
+              <div className="text-xs font-serif font-bold text-sand-100 flex items-center gap-2 flex-wrap">
+                {activeManager ? `${activeManager.name}'s Ops XP` : "Manager Ops XP"}
+                {activeManager && (
+                  <span
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-sans font-bold border"
+                    style={{
+                      color: activeManager.color,
+                      borderColor: `${activeManager.color}66`,
+                      backgroundColor: `${activeManager.color}22`,
+                    }}
+                  >
+                    <span
+                      className="w-1.5 h-1.5 rounded-full"
+                      style={{ backgroundColor: activeManager.color }}
+                    />
+                    {activeManager.colorLabel}
+                  </span>
+                )}
                 <span className="px-2 py-0.5 rounded-full bg-amber-950/70 text-amber-300 border border-amber-700/40 text-[10px] font-sans font-bold">
                   LVL {xpStats.level}
                 </span>
               </div>
               <p className="text-[10px] text-warmstone-400 mt-0.5">
-                100 XP per lead logged · 250 XP bonus per Approved · level up every 500 XP
+                +100 XP per tour claimed · +250 XP when Approved · level up every 500 XP
+                {activeManager
+                  ? ` · ${xpStats.tours} tours · ${xpStats.approved} approved`
+                  : ""}
               </p>
             </div>
           </div>
           <div className="text-right font-sans">
-            <div className="text-sm font-extrabold text-amber-400 tabular-nums">
+            <div
+              className="text-sm font-extrabold tabular-nums"
+              style={{ color: activeManager?.color || "#FBBF24" }}
+            >
               {xpStats.totalXp.toLocaleString()} XP
             </div>
             <div className="text-[10px] text-warmstone-500">
@@ -363,8 +499,14 @@ export const PipelineView: React.FC<PipelineViewProps> = ({
         </div>
         <div className="h-2.5 rounded-full bg-warmstone-950 border border-warmstone-800 overflow-hidden">
           <div
-            className="h-full rounded-full bg-gradient-to-r from-amber-800 via-amber-600 to-terracotta-500 transition-all duration-500 ease-out"
-            style={{ width: `${xpStats.progress}%` }}
+            className="h-full rounded-full transition-all duration-500 ease-out"
+            style={{
+              width: `${xpStats.progress}%`,
+              ...(managerBarStyle || {
+                backgroundImage:
+                  "linear-gradient(to right, #92400e, #d97706, #ea580c)",
+              }),
+            }}
           />
         </div>
       </div>
@@ -386,7 +528,7 @@ export const PipelineView: React.FC<PipelineViewProps> = ({
             Applicant Leads, Background Checks & Tour Pipeline
           </h1>
           <p className="text-xs text-warmstone-400 mt-0.5">
-            Live Google Sheet sync · drag applicants across stages as they clear checks, tours, and approvals.
+            Click any card for the live dossier · claim tours to earn personal XP.
           </p>
         </div>
 
@@ -420,7 +562,6 @@ export const PipelineView: React.FC<PipelineViewProps> = ({
         </div>
       </div>
 
-      {/* Loading */}
       {isLoading ? (
         <div className="min-h-[320px] flex flex-col items-center justify-center gap-3 text-warmstone-400">
           <Loader2 className="w-8 h-8 animate-spin text-amber-500" />
@@ -443,7 +584,6 @@ export const PipelineView: React.FC<PipelineViewProps> = ({
           </button>
         </div>
       ) : (
-        /* 6-Column horizontal-scroll Kanban */
         <div className="touch-scroll overflow-x-auto pb-4 -mx-1 px-1 snap-x snap-mandatory">
           <div className="flex gap-3.5 min-w-max">
             {PIPELINE_STAGES.map((stage) => {
@@ -491,43 +631,81 @@ export const PipelineView: React.FC<PipelineViewProps> = ({
                           const isFlagged = lead.osintStatus === "FLAGGED";
                           const isClear = lead.osintStatus === "CLEAR";
                           const isDragging = draggedLeadId === lead.id;
+                          const isScreening = lead.status === "RUNNING_BACKGROUND";
 
                           return (
                             <div
                               key={lead.id}
                               draggable
                               onDragStart={(e) => handleDragStart(e, lead.id)}
-                              className={`bg-warmstone-950 p-3.5 rounded-2xl border transition-all cursor-grab active:cursor-grabbing hover:border-warmstone-600 hover:shadow-lg space-y-2 group relative ${
+                              onClick={() => openDossier(lead)}
+                              className={`bg-warmstone-950 p-3.5 rounded-2xl border transition-all cursor-pointer hover:border-warmstone-600 hover:shadow-lg space-y-2 group relative ${
                                 isDragging
                                   ? "opacity-40 scale-95 border-amber-500"
                                   : isFlagged
                                     ? "border-terracotta-600/40 shadow-terracotta-950/20"
-                                    : "border-warmstone-800"
+                                    : lead.managerColor
+                                      ? ""
+                                      : "border-warmstone-800"
                               }`}
+                              style={
+                                lead.managerColor
+                                  ? { borderColor: `${lead.managerColor}66` }
+                                  : undefined
+                              }
                             >
-                              <div className="flex items-center justify-between gap-1">
+                              <div className="flex items-center justify-between gap-1 flex-wrap">
                                 <span className="px-2 py-0.5 rounded-full bg-warmstone-900 border border-warmstone-800 text-warmstone-400 text-[10px] font-semibold">
                                   {lead.source}
                                 </span>
-                                <span
-                                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-                                    isFlagged
-                                      ? "bg-terracotta-700/20 text-terracotta-500 border-terracotta-600/30"
-                                      : isClear
-                                        ? "bg-oasis-800/30 text-oasis-300 border-oasis-600/30"
-                                        : "bg-amber-950/40 text-amber-300 border-amber-700/30"
-                                  }`}
-                                >
-                                  {isFlagged ? "Flagged" : isClear ? "Clear" : "Pending"}
-                                </span>
+                                <div className="flex items-center gap-1">
+                                  {isScreening && (
+                                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold border bg-amber-500/20 text-amber-300 border-amber-500/40 animate-pulse">
+                                      Bot Screening…
+                                    </span>
+                                  )}
+                                  {!isScreening && (
+                                    <span
+                                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                        isFlagged
+                                          ? "bg-terracotta-700/20 text-terracotta-500 border-terracotta-600/30"
+                                          : isClear
+                                            ? "bg-emerald-800/30 text-emerald-300 border-emerald-600/30"
+                                            : "bg-slate-800/40 text-slate-300 border-slate-600/30"
+                                      }`}
+                                    >
+                                      {isFlagged ? "Flagged" : isClear ? "Clear" : "Pending"}
+                                    </span>
+                                  )}
+                                </div>
                               </div>
 
-                              <div onClick={() => onOpenDossier(lead)} className="cursor-pointer">
+                              {lead.assignedManager && (
+                                <span
+                                  className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold border"
+                                  style={{
+                                    color: lead.managerColor || "#93C5FD",
+                                    borderColor: `${lead.managerColor || "#3B82F6"}66`,
+                                    backgroundColor: `${lead.managerColor || "#3B82F6"}22`,
+                                  }}
+                                >
+                                  <span
+                                    className="w-1.5 h-1.5 rounded-full"
+                                    style={{ backgroundColor: lead.managerColor || "#3B82F6" }}
+                                  />
+                                  {lead.assignedManager}
+                                </span>
+                              )}
+
+                              <div>
                                 <div className="flex items-center justify-between gap-1">
                                   <h4 className="text-sm font-bold text-sand-100 group-hover:text-amber-400 transition-colors truncate">
                                     {lead.name}
                                   </h4>
-                                  <GripVertical className="w-3.5 h-3.5 text-warmstone-600 group-hover:text-warmstone-400 shrink-0" />
+                                  <GripVertical
+                                    className="w-3.5 h-3.5 text-warmstone-600 group-hover:text-warmstone-400 shrink-0 cursor-grab"
+                                    onMouseDown={(e) => e.stopPropagation()}
+                                  />
                                 </div>
 
                                 <div className="text-[11px] text-warmstone-400 mt-1 space-y-0.5">
@@ -557,20 +735,20 @@ export const PipelineView: React.FC<PipelineViewProps> = ({
                               </div>
 
                               {lead.initialMessage && (
-                                <p
-                                  onClick={() => onOpenDossier(lead)}
-                                  className="text-[10px] text-warmstone-300 italic line-clamp-2 bg-warmstone-900/60 p-2 rounded-xl border border-warmstone-900 cursor-pointer"
-                                >
+                                <p className="text-[10px] text-warmstone-300 italic line-clamp-2 bg-warmstone-900/60 p-2 rounded-xl border border-warmstone-900">
                                   &ldquo;{lead.initialMessage}&rdquo;
                                 </p>
                               )}
 
-                              <div className="pt-2 border-t border-warmstone-900 flex items-center justify-between gap-1 text-[10px]">
+                              <div
+                                className="pt-2 border-t border-warmstone-900 flex items-center justify-between gap-1 text-[10px]"
+                                onClick={(e) => e.stopPropagation()}
+                              >
                                 <button
-                                  onClick={() => onOpenDossier(lead)}
+                                  onClick={() => openDossier(lead)}
                                   className="text-amber-400 hover:text-amber-300 font-semibold"
                                 >
-                                  View Dossier
+                                  Open Dossier
                                 </button>
 
                                 <select
@@ -602,7 +780,34 @@ export const PipelineView: React.FC<PipelineViewProps> = ({
         </div>
       )}
 
-      {/* Ingest Inbound Lead Modal */}
+      <OsintDossierModal
+        isOpen={!!selectedLead}
+        onClose={() => setSelectedLead(null)}
+        lead={selectedLead}
+        activeManager={activeManager}
+        onClaimed={(updated) => {
+          setLeads((prev) => prev.map((l) => (l.id === updated.id ? updated : l)));
+          setSelectedLead(null);
+        }}
+        onStatusUpdate={(leadId, status, patch) => {
+          setLeads((prev) =>
+            prev.map((l) =>
+              l.id === leadId
+                ? {
+                    ...l,
+                    status,
+                    sheetStatus: COLUMN_TO_STATUS[status] || l.sheetStatus,
+                    ...patch,
+                  }
+                : l
+            )
+          );
+          if (status === "APPROVED" && activeManager) {
+            toast.success(`+250 XP for ${activeManager.name}`);
+          }
+        }}
+      />
+
       {isAddLeadModalOpen && (
         <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
           <div className="bg-warmstone-900 border border-warmstone-700 rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-4">

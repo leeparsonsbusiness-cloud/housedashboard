@@ -5,18 +5,13 @@ import {
   Home,
   AlertTriangle,
   Wrench,
-  DollarSign,
-  Calendar,
   CheckCircle2,
-  ExternalLink,
   ChevronRight,
-  ShieldAlert,
-  Clock,
-  Sparkles,
   FileSpreadsheet,
   Upload,
+  UserPlus,
 } from "lucide-react";
-import { formatCurrency, formatDate } from "@/lib/utils";
+import { formatCurrency } from "@/lib/utils";
 import { toast } from "sonner";
 
 interface PropertiesViewProps {
@@ -27,6 +22,7 @@ interface PropertiesViewProps {
   onOpenAssignPayment: (alert: any) => void;
   onOpenMaintenanceModal: (propertyId?: string) => void;
   onOpenCsvImport: () => void;
+  onOpenAddTenant?: () => void;
   onRefresh: () => void;
 }
 
@@ -38,6 +34,7 @@ export const PropertiesView: React.FC<PropertiesViewProps> = ({
   onOpenAssignPayment,
   onOpenMaintenanceModal,
   onOpenCsvImport,
+  onOpenAddTenant,
   onRefresh,
 }) => {
   const dismissAlert = async (alertId: string) => {
@@ -58,30 +55,56 @@ export const PropertiesView: React.FC<PropertiesViewProps> = ({
 
   return (
     <div className="space-y-8 animate-in fade-in">
-      {/* Owner-Only Bulk Importer Strip */}
+      {/* Owner-Only Tenant Tools */}
       {activeRole === "OWNER" && (
-        <div className="bg-warmstone-900 border border-warmstone-800 rounded-3xl p-5 shadow-lg flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-3.5">
-            <div className="w-11 h-11 rounded-2xl bg-amber-950/60 text-amber-400 border border-amber-600/40 flex items-center justify-center shrink-0">
-              <FileSpreadsheet className="w-6 h-6" />
+        <div className="space-y-3">
+          <div className="bg-warmstone-900 border border-warmstone-800 rounded-3xl p-5 shadow-lg flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+            <div className="flex items-center gap-3.5">
+              <div className="w-11 h-11 rounded-2xl bg-amber-950/60 text-amber-400 border border-amber-600/40 flex items-center justify-center shrink-0">
+                <UserPlus className="w-6 h-6" />
+              </div>
+              <div>
+                <h3 className="text-sm font-serif font-bold text-sand-100">
+                  Add Tenant Directly (Geo&apos;s Tool)
+                </h3>
+                <p className="text-xs text-warmstone-400 mt-0.5">
+                  Create a resident on the live Google Sheet with optional field-level privacy for Manager view.
+                </p>
+              </div>
             </div>
-            <div>
-              <h3 className="text-sm font-serif font-bold text-sand-100">
-                Bulk Spreadsheet Roster & Tenant Importer (Geo's Tool)
-              </h3>
-              <p className="text-xs text-warmstone-400 mt-0.5">
-                Upload your property spreadsheets to automatically insert and sort tenants, room numbers, rents, and move-in dates across the entire command center.
-              </p>
-            </div>
+
+            <button
+              onClick={() => onOpenAddTenant?.()}
+              className="px-4 py-2.5 bg-gradient-to-r from-amber-700 to-amber-800 hover:from-amber-600 hover:to-amber-700 text-sand-50 border border-amber-600/50 rounded-2xl text-xs font-bold flex items-center gap-2 shrink-0 transition-all shadow-md"
+            >
+              <UserPlus className="w-4 h-4 text-amber-200" />
+              <span>Add Tenant</span>
+            </button>
           </div>
 
-          <button
-            onClick={onOpenCsvImport}
-            className="px-4 py-2.5 bg-gradient-to-r from-amber-700 to-amber-800 hover:from-amber-600 hover:to-amber-700 text-sand-50 border border-amber-600/50 rounded-2xl text-xs font-bold flex items-center gap-2 shrink-0 transition-all shadow-md"
-          >
-            <Upload className="w-4 h-4 text-amber-200" />
-            <span>Upload Spreadsheet / CSV</span>
-          </button>
+          <div className="bg-warmstone-900 border border-warmstone-800 rounded-3xl p-5 shadow-lg flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+            <div className="flex items-center gap-3.5">
+              <div className="w-11 h-11 rounded-2xl bg-amber-950/60 text-amber-400 border border-amber-600/40 flex items-center justify-center shrink-0">
+                <FileSpreadsheet className="w-6 h-6" />
+              </div>
+              <div>
+                <h3 className="text-sm font-serif font-bold text-sand-100">
+                  Bulk Spreadsheet Roster & Tenant Importer (Geo&apos;s Tool)
+                </h3>
+                <p className="text-xs text-warmstone-400 mt-0.5">
+                  Upload your property spreadsheets to automatically insert and sort tenants, room numbers, rents, and move-in dates across the entire command center.
+                </p>
+              </div>
+            </div>
+
+            <button
+              onClick={onOpenCsvImport}
+              className="px-4 py-2.5 bg-warmstone-800 hover:bg-warmstone-700 text-sand-50 border border-warmstone-700 rounded-2xl text-xs font-bold flex items-center gap-2 shrink-0 transition-all shadow-md"
+            >
+              <Upload className="w-4 h-4 text-amber-200" />
+              <span>Upload Spreadsheet / CSV</span>
+            </button>
+          </div>
         </div>
       )}
 

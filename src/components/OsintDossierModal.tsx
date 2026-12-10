@@ -7,83 +7,162 @@ import {
   Phone,
   Scale,
   X,
-  CheckCircle,
-  AlertTriangle,
-  FileCheck,
-  Cpu,
   Mail,
   Send,
+  Cpu,
+  CalendarPlus,
+  Loader2,
+  FileText,
+  User,
+  Home,
+  Calendar,
 } from "lucide-react";
-import { formatDate } from "@/lib/utils";
 import { toast } from "sonner";
 import { postSheetAction } from "@/lib/sheetsApi";
+import type { ManagerProfile } from "@/lib/auth";
+import type { LiveLead } from "@/components/PipelineView";
 
 interface OsintDossierModalProps {
   isOpen: boolean;
   onClose: () => void;
-  lead: any | null;
-  onStatusUpdate?: (leadId: string, status: string) => void;
+  lead: LiveLead | null;
+  activeManager?: ManagerProfile | null;
+  onClaimed?: (lead: LiveLead) => void;
+  onStatusUpdate?: (leadId: string, status: string, patch?: Partial<LiveLead>) => void;
+}
+
+function parseDossier(lead: LiveLead | null): Record<string, any> {
+  if (!lead) return {};
+  // Prefer live Grok OSINT report text / JSON from the sheet
+  const rawReport =
+    lead.grokOsintReport ||
+    lead.backgroundReport ||
+    lead.osintDossier ||
+    "";
+  if (!rawReport) {
+    return {
+      summary: lead.screeningResults || "Pending background check.",
+      riskLevel:
+        lead.osintStatus === "FLAGGED"
+          ? "HIGH"
+          : lead.osintStatus === "CLEAR"
+            ? "LOW"
+            : "MEDIUM",
+    };
+  }
+  try {
+    const parsed = typeof rawReport === "string" ? JSON.parse(rawReport) : rawReport;
+    if (parsed && typeof parsed === "object") return parsed as Record<string, any>;
+  } catch {
+    /* plain-text Grok report */
+  }
+  return {
+    summary: String(rawReport),
+    rawReport: String(rawReport),
+    riskLevel:
+      lead.osintStatus === "FLAGGED"
+        ? "HIGH"
+        : lead.osintStatus === "CLEAR"
+          ? "LOW"
+          : "MEDIUM",
+  };
 }
 
 export const OsintDossierModal: React.FC<OsintDossierModalProps> = ({
   isOpen,
   onClose,
   lead,
+  activeManager = null,
+  onClaimed,
   onStatusUpdate,
 }) => {
   const [isSendingEmail, setIsSendingEmail] = useState(false);
+  const [isClaiming, setIsClaiming] = useState(false);
 
   if (!isOpen || !lead) return null;
 
-  let dossier: any = {};
-  try {
-    dossier = lead.osintDossier ? JSON.parse(lead.osintDossier) : {};
-  } catch (e) {
-    dossier = {};
-  }
-
+  const dossier = parseDossier(lead);
   const isFlagged = lead.osintStatus === "FLAGGED" || dossier.riskLevel === "HIGH";
-  const isClear = lead.osintStatus === "CLEAR";
+  const isClear = lead.osintStatus === "CLEAR" || dossier.riskLevel === "LOW";
+  const isScreening = lead.status === "RUNNING_BACKGROUND";
+  const alreadyClaimed = !!lead.assignedManager;
+  const canClaim =
+    !!activeManager &&
+    lead.status !== "TOUR_SCHEDULED" &&
+    lead.status !== "APPROVED" &&
+    lead.status !== "DENIED";
 
   const handleAction = async (newStatus: string) => {
     const SHEET_STATUS: Record<string, string> = {
-      LEADS: "New Lead",
       NEW_LEAD: "New Lead",
-      RUNNING_BACKGROUND_CHECK: "Running Background",
       RUNNING_BACKGROUND: "Running Background",
-      WAITING_TOUR_SCHEDULE: "Waiting to Schedule",
       WAITING_TO_SCHEDULE: "Waiting to Schedule",
       TOUR_SCHEDULED: "Tour Scheduled",
       APPROVED: "Approved",
       DENIED: "Denied",
     };
     try {
-      // Live Google Sheet leads use rowNumber + text/plain POST (skip CORS preflight)
       if (lead.rowNumber) {
         const sheetStatus = SHEET_STATUS[newStatus] || "New Lead";
-        await postSheetAction({
+        const payload: Record<string, unknown> = {
           action: "updateLead",
           rowNumber: lead.rowNumber,
           status: sheetStatus,
-        });
+        };
+        if (newStatus === "APPROVED" && activeManager) {
+          payload.assignedManager = lead.assignedManager || activeManager.name;
+          payload.managerColor = lead.managerColor || activeManager.color;
+        }
+        await postSheetAction(payload);
         toast.success(`Applicant ${lead.name} moved to ${sheetStatus}`);
-        if (onStatusUpdate) onStatusUpdate(lead.id, newStatus);
+        onStatusUpdate?.(lead.id, newStatus, {
+          status: newStatus,
+          sheetStatus,
+        });
         onClose();
         return;
       }
-
-      const res = await fetch("/api/leads", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: lead.id, status: newStatus }),
-      });
-      if (res.ok) {
-        toast.success(`Applicant ${lead.name} moved to ${newStatus.replace("_", " ")}`);
-        if (onStatusUpdate) onStatusUpdate(lead.id, newStatus);
-        onClose();
-      }
-    } catch (e) {
+      toast.error("Missing sheet row for this lead.");
+    } catch {
       toast.error("Failed to update status.");
+    }
+  };
+
+  const handleClaimTour = async () => {
+    if (!activeManager) {
+      toast.error("Manager session required to claim a tour.");
+      return;
+    }
+    if (!lead.rowNumber) {
+      toast.error("Missing sheet row for this lead.");
+      return;
+    }
+    setIsClaiming(true);
+    try {
+      await postSheetAction({
+        action: "updateLead",
+        rowNumber: lead.rowNumber,
+        status: "Tour Scheduled",
+        assignedManager: activeManager.name,
+        managerColor: activeManager.color,
+      });
+      const updated: LiveLead = {
+        ...lead,
+        status: "TOUR_SCHEDULED",
+        sheetStatus: "Tour Scheduled",
+        assignedManager: activeManager.name,
+        managerColor: activeManager.color,
+      };
+      toast.success(
+        `Tour claimed by ${activeManager.name} · +100 XP`
+      );
+      onClaimed?.(updated);
+      onStatusUpdate?.(lead.id, "TOUR_SCHEDULED", updated);
+      onClose();
+    } catch {
+      toast.error("Failed to claim tour. Check Apps Script deploy.");
+    } finally {
+      setIsClaiming(false);
     }
   };
 
@@ -97,69 +176,139 @@ export const OsintDossierModal: React.FC<OsintDossierModalProps> = ({
       });
       const data = await res.json();
       if (res.ok) {
-        toast.success("📧 Background dossier sent to leeparsonsbusiness@gmail.com!");
+        toast.success("Background dossier sent to leeparsonsbusiness@gmail.com");
       } else {
         toast.error(data.error || "Failed to send email.");
       }
-    } catch (e) {
+    } catch {
       toast.error("Error sending email.");
     } finally {
       setIsSendingEmail(false);
     }
   };
 
+  const fullReportText =
+    dossier.rawReport ||
+    dossier.summary ||
+    lead.grokOsintReport ||
+    lead.backgroundReport ||
+    lead.screeningResults ||
+    "No Grok OSINT report yet — waiting on sheet sync.";
+
   return (
     <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-in fade-in">
-      <div className="bg-slate-900 border border-slate-700 rounded-3xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 sm:p-7 shadow-2xl space-y-6 relative">
-        {/* Header */}
-        <div className="flex items-start justify-between border-b border-slate-800 pb-4">
-          <div className="flex items-center gap-3">
+      <div className="bg-warmstone-900 border border-warmstone-700 rounded-3xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 sm:p-7 shadow-2xl space-y-5 relative">
+        <div className="flex items-start justify-between border-b border-warmstone-800 pb-4">
+          <div className="flex items-center gap-3 min-w-0">
             <div
-              className={`p-3 rounded-2xl border ${
+              className={`p-3 rounded-2xl border shrink-0 ${
                 isFlagged
                   ? "bg-rose-500/20 text-rose-400 border-rose-500/40"
                   : isClear
-                  ? "bg-emerald-500/20 text-emerald-400 border-emerald-500/40"
-                  : "bg-amber-500/20 text-amber-400 border-amber-500/40"
+                    ? "bg-emerald-500/20 text-emerald-400 border-emerald-500/40"
+                    : "bg-amber-500/20 text-amber-400 border-amber-500/40"
               }`}
             >
               {isFlagged ? <ShieldAlert className="w-6 h-6" /> : <ShieldCheck className="w-6 h-6" />}
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-xl font-bold text-white tracking-tight">{lead.name}</h2>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-xl font-serif font-bold text-sand-100 tracking-tight truncate">
+                  {lead.name}
+                </h2>
                 <span
-                  className={`px-2.5 py-0.5 rounded-full text-xs font-bold border ${
+                  className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${
                     isFlagged
                       ? "bg-rose-500/20 text-rose-300 border-rose-500/40"
                       : isClear
-                      ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
-                      : "bg-amber-500/20 text-amber-300 border-amber-500/40"
+                        ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
+                        : isScreening
+                          ? "bg-amber-500/20 text-amber-300 border-amber-500/40 animate-pulse"
+                          : "bg-slate-500/20 text-slate-300 border-slate-500/40"
                   }`}
                 >
-                  {isFlagged ? "🔴 FLAGGED RISK" : isClear ? "🟢 VERIFIED CLEAN" : "🟡 INCOMPLETE"}
+                  {isFlagged
+                    ? "FLAGGED RISK"
+                    : isClear
+                      ? "CHECK COMPLETE"
+                      : isScreening
+                        ? "BOT SCREENING…"
+                        : "PENDING"}
                 </span>
+                {lead.assignedManager && (
+                  <span
+                    className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold border border-warmstone-600 text-sand-100"
+                    style={{
+                      backgroundColor: `${lead.managerColor || "#3B82F6"}33`,
+                      borderColor: lead.managerColor || "#3B82F6",
+                    }}
+                  >
+                    <span
+                      className="w-1.5 h-1.5 rounded-full"
+                      style={{ backgroundColor: lead.managerColor || "#3B82F6" }}
+                    />
+                    {lead.assignedManager}
+                  </span>
+                )}
               </div>
-              <p className="text-xs text-slate-400 mt-0.5">
-                OSINT Background Triage • Source: <strong className="text-slate-200">{lead.source}</strong> • ID: {lead.id.slice(0, 8)}
+              <p className="text-xs text-warmstone-400 mt-0.5">
+                Live background dossier · {lead.sheetStatus} · {lead.source}
               </p>
             </div>
           </div>
 
           <button
             onClick={onClose}
-            className="p-1.5 text-slate-400 hover:text-white rounded-xl hover:bg-slate-800"
+            className="p-1.5 text-warmstone-400 hover:text-sand-100 rounded-xl hover:bg-warmstone-800 shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        {/* Action strip: Email Dossier to Lee */}
-        <div className="bg-slate-950 p-3.5 rounded-2xl border border-slate-800 flex items-center justify-between gap-3 text-xs">
-          <div className="flex items-center gap-2 text-slate-300">
-            <Mail className="w-4 h-4 text-sky-400" />
+        {/* Applicant info */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+          <div className="bg-warmstone-950 p-3 rounded-2xl border border-warmstone-800 flex items-start gap-2">
+            <User className="w-3.5 h-3.5 text-amber-400 mt-0.5 shrink-0" />
+            <div>
+              <div className="text-[10px] uppercase tracking-wider text-warmstone-500 font-semibold">
+                Contact
+              </div>
+              <p className="text-sand-100 font-semibold mt-0.5">{lead.phone}</p>
+              {lead.email && <p className="text-warmstone-400 truncate">{lead.email}</p>}
+            </div>
+          </div>
+          <div className="bg-warmstone-950 p-3 rounded-2xl border border-warmstone-800 flex items-start gap-2">
+            <Home className="w-3.5 h-3.5 text-oasis-400 mt-0.5 shrink-0" />
+            <div>
+              <div className="text-[10px] uppercase tracking-wider text-warmstone-500 font-semibold">
+                Interest
+              </div>
+              <p className="text-sand-100 font-semibold mt-0.5">{lead.propertyInterest}</p>
+              <p className="text-warmstone-400 flex items-center gap-1">
+                <Calendar className="w-3 h-3" /> Move-in: {lead.moveInDate}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {lead.initialMessage && (
+          <p className="text-xs text-warmstone-300 italic bg-warmstone-950 p-3 rounded-2xl border border-warmstone-800">
+            &ldquo;{lead.initialMessage}&rdquo;
+          </p>
+        )}
+
+        {/* Live status strip */}
+        <div className="bg-warmstone-950 p-3.5 rounded-2xl border border-warmstone-800 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex items-center gap-2 text-warmstone-300">
+            <Cpu className={`w-4 h-4 ${isScreening ? "text-amber-400 animate-pulse" : "text-sky-400"}`} />
             <span>
-              Manager Recipient: <strong className="text-white">leeparsonsbusiness@gmail.com</strong>
+              Background status:{" "}
+              <strong className="text-sand-100">{lead.sheetStatus}</strong>
+              {isScreening && (
+                <span className="ml-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 text-[10px] font-bold animate-pulse">
+                  Bot Screening…
+                </span>
+              )}
             </span>
           </div>
           <button
@@ -169,16 +318,16 @@ export const OsintDossierModal: React.FC<OsintDossierModalProps> = ({
             className="px-3.5 py-1.5 bg-sky-600/20 hover:bg-sky-600/30 text-sky-300 border border-sky-500/30 rounded-xl font-bold flex items-center gap-1.5 transition-all disabled:opacity-50"
           >
             <Send className="w-3.5 h-3.5" />
-            <span>{isSendingEmail ? "Sending..." : "Email Dossier to Lee"}</span>
+            <span>{isSendingEmail ? "Sending…" : "Email Dossier"}</span>
           </button>
         </div>
 
-        {/* Risk Score Summary */}
-        <div className="bg-slate-950 p-5 rounded-2xl border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        {/* Risk summary */}
+        <div className="bg-warmstone-950 p-5 rounded-2xl border border-warmstone-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <div className="text-xs font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+            <div className="text-xs font-semibold uppercase tracking-wider text-warmstone-400 flex items-center gap-1.5">
               <Cpu className="w-3.5 h-3.5 text-blue-400" />
-              <span>Algorithmic Risk Index</span>
+              <span>Risk Index</span>
             </div>
             <div className="flex items-baseline gap-2 mt-1">
               <span
@@ -188,108 +337,109 @@ export const OsintDossierModal: React.FC<OsintDossierModalProps> = ({
               >
                 {dossier.riskScore || (isFlagged ? 90 : isClear ? 10 : 25)}
               </span>
-              <span className="text-slate-500 text-sm">/ 100</span>
+              <span className="text-warmstone-500 text-sm">/ 100</span>
               <span
                 className={`text-xs px-2 py-0.5 rounded font-bold uppercase ${
-                  isFlagged ? "bg-rose-500/20 text-rose-400" : "bg-emerald-500/20 text-emerald-400"
+                  isFlagged
+                    ? "bg-rose-500/20 text-rose-400"
+                    : "bg-emerald-500/20 text-emerald-400"
                 }`}
               >
                 {dossier.riskLevel || (isFlagged ? "HIGH" : "LOW")} Risk
               </span>
             </div>
           </div>
-
-          <div className="text-right sm:border-l sm:border-slate-800 sm:pl-6 text-xs">
-            <div className="text-slate-400 mb-0.5 font-semibold">Triage Recommendation:</div>
-            <div className="text-slate-200 font-medium max-w-xs leading-snug">
-              {dossier.recommendation || "Standard applicant review recommended."}
+          <div className="text-right sm:border-l sm:border-warmstone-800 sm:pl-6 text-xs">
+            <div className="text-warmstone-400 mb-0.5 font-semibold">Recommendation</div>
+            <div className="text-sand-200 font-medium max-w-xs leading-snug">
+              {dossier.recommendation || "Review full Grok OSINT report below."}
             </div>
           </div>
         </div>
 
-        {/* 1. Phone & VoIP Validation */}
-        <div className="bg-slate-950/60 p-4 rounded-2xl border border-slate-800 space-y-2.5 text-xs">
-          <div className="flex items-center justify-between font-bold uppercase tracking-wider text-slate-300">
-            <span className="flex items-center gap-2">
-              <Phone className="w-4 h-4 text-sky-400" />
-              <span>1. Reverse Phone & Contact Check</span>
-            </span>
-            {dossier.isVoip ? (
-              <span className="px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 text-[10px] font-bold">
-                ⚠️ Virtual / VoIP Burner
+        {/* Phone / NSOPW / Court when structured */}
+        {(dossier.carrier || dossier.isVoip !== undefined) && (
+          <div className="bg-warmstone-950/60 p-4 rounded-2xl border border-warmstone-800 space-y-2.5 text-xs">
+            <div className="flex items-center justify-between font-bold uppercase tracking-wider text-warmstone-300">
+              <span className="flex items-center gap-2">
+                <Phone className="w-4 h-4 text-sky-400" />
+                Reverse Phone Check
               </span>
-            ) : (
-              <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">
-                ✓ Verified Line
-              </span>
-            )}
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <div className="bg-slate-900 p-2.5 rounded-xl border border-slate-800">
-              <span className="text-slate-500 text-[10px]">Carrier / Routing:</span>
-              <p className="font-semibold text-white mt-0.5">{dossier.carrier || "Wireless Network"}</p>
+              {dossier.isVoip ? (
+                <span className="px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 text-[10px] font-bold">
+                  VoIP / Burner
+                </span>
+              ) : (
+                <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">
+                  Verified Line
+                </span>
+              )}
             </div>
-            <div className="bg-slate-900 p-2.5 rounded-xl border border-slate-800">
-              <span className="text-slate-500 text-[10px]">Phone Number:</span>
-              <p className="font-semibold text-white mt-0.5">{lead.phone}</p>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="bg-warmstone-900 p-2.5 rounded-xl border border-warmstone-800">
+                <span className="text-warmstone-500 text-[10px]">Carrier</span>
+                <p className="font-semibold text-sand-100 mt-0.5">
+                  {dossier.carrier || "Unknown"}
+                </p>
+              </div>
+              <div className="bg-warmstone-900 p-2.5 rounded-xl border border-warmstone-800">
+                <span className="text-warmstone-500 text-[10px]">Phone</span>
+                <p className="font-semibold text-sand-100 mt-0.5">{lead.phone}</p>
+              </div>
             </div>
           </div>
-        </div>
+        )}
 
-        {/* 2. NSOPW Public Registry Check */}
-        <div className="bg-slate-950/60 p-4 rounded-2xl border border-slate-800 space-y-2 text-xs">
-          <div className="flex items-center justify-between font-bold uppercase tracking-wider text-slate-300">
-            <span className="flex items-center gap-2">
-              <ShieldAlert className="w-4 h-4 text-purple-400" />
-              <span>2. Public Registry Scan (NSOPW Format)</span>
-            </span>
-            {isFlagged ? (
-              <span className="px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 text-[10px] font-bold">
-                🔴 Match Found
-              </span>
-            ) : (
-              <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">
-                ✓ Clear (0 Hits)
-              </span>
+        {(dossier.nsopwStatus || dossier.courtStatus) && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+            {dossier.nsopwStatus && (
+              <div className="bg-warmstone-950/60 p-4 rounded-2xl border border-warmstone-800 space-y-2">
+                <div className="flex items-center gap-2 font-bold uppercase tracking-wider text-warmstone-300">
+                  <ShieldAlert className="w-4 h-4 text-purple-400" />
+                  Registry
+                </div>
+                <p className="text-warmstone-400 bg-warmstone-900 p-2.5 rounded-xl border border-warmstone-800">
+                  {dossier.nsopwStatus}
+                </p>
+              </div>
+            )}
+            {dossier.courtStatus && (
+              <div className="bg-warmstone-950/60 p-4 rounded-2xl border border-warmstone-800 space-y-2">
+                <div className="flex items-center gap-2 font-bold uppercase tracking-wider text-warmstone-300">
+                  <Scale className="w-4 h-4 text-amber-400" />
+                  Civil Court
+                </div>
+                <p className="text-warmstone-400 bg-warmstone-900 p-2.5 rounded-xl border border-warmstone-800">
+                  {dossier.courtStatus}
+                </p>
+              </div>
             )}
           </div>
-          <p className="text-slate-400 bg-slate-900 p-2.5 rounded-xl border border-slate-800">
-            {dossier.nsopwStatus || "Clear federal and state registry scan results."}
-          </p>
-        </div>
+        )}
 
-        {/* 3. Civil Court & Eviction Docket Check */}
-        <div className="bg-slate-950/60 p-4 rounded-2xl border border-slate-800 space-y-2 text-xs">
-          <div className="flex items-center justify-between font-bold uppercase tracking-wider text-slate-300">
-            <span className="flex items-center gap-2">
-              <Scale className="w-4 h-4 text-amber-400" />
-              <span>3. Civil Housing Court & Eviction Docket Index</span>
+        {/* Full Grok OSINT report from Google Sheets */}
+        <div className="bg-warmstone-950 p-4 rounded-2xl border border-warmstone-800 space-y-2 text-xs">
+          <div className="flex items-center gap-2 font-bold uppercase tracking-wider text-warmstone-300">
+            <FileText className="w-4 h-4 text-amber-400" />
+            Grok OSINT Background Report
+            <span className="text-[10px] font-sans font-normal text-warmstone-500 normal-case tracking-normal">
+              (live from Google Sheets)
             </span>
-            {dossier.courtStatus && dossier.courtStatus.includes("EVICTION") ? (
-              <span className="px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 text-[10px] font-bold">
-                🔴 Unlawful Detainer Found
-              </span>
-            ) : (
-              <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">
-                ✓ 0 Civil Filings
-              </span>
-            )}
           </div>
-          <p className="text-slate-400 bg-slate-900 p-2.5 rounded-xl border border-slate-800">
-            {dossier.courtStatus || "No prior unlawful detainers or active monetary judgments found."}
-          </p>
+          <pre className="whitespace-pre-wrap font-sans text-warmstone-300 bg-warmstone-900 p-3.5 rounded-xl border border-warmstone-800 max-h-56 overflow-y-auto leading-relaxed">
+            {fullReportText}
+          </pre>
         </div>
 
-        {/* Footer Actions */}
-        <div className="border-t border-slate-800 pt-4 flex items-center justify-between gap-2">
+        <div className="border-t border-warmstone-800 pt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <button
             onClick={onClose}
-            className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-semibold"
+            className="px-4 py-2 bg-warmstone-800 hover:bg-warmstone-700 text-warmstone-300 rounded-xl text-xs font-semibold"
           >
             Close
           </button>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 justify-end">
             <button
               onClick={() => handleAction("DENIED")}
               className="px-3.5 py-2 bg-rose-600/20 hover:bg-rose-600/30 text-rose-300 border border-rose-500/30 rounded-xl text-xs font-semibold"
@@ -297,19 +447,45 @@ export const OsintDossierModal: React.FC<OsintDossierModalProps> = ({
               Flag & Deny
             </button>
             <button
-              onClick={() => handleAction("TOUR_SCHEDULED")}
-              className="px-3.5 py-2 bg-sky-600 hover:bg-sky-500 text-white font-bold rounded-xl text-xs"
-            >
-              Schedule Tour
-            </button>
-            <button
               onClick={() => handleAction("APPROVED")}
               className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl text-xs"
             >
-              Approve Applicant
+              Approve{activeManager ? " (+250 XP)" : ""}
             </button>
+            {canClaim && (
+              <button
+                onClick={handleClaimTour}
+                disabled={isClaiming}
+                className="px-4 py-2.5 font-bold rounded-xl text-xs text-white flex items-center gap-1.5 shadow-md disabled:opacity-50 border border-white/10"
+                style={{
+                  background: `linear-gradient(135deg, ${activeManager?.color || "#3B82F6"}, ${activeManager?.color || "#2563EB"}cc)`,
+                }}
+              >
+                {isClaiming ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <CalendarPlus className="w-3.5 h-3.5" />
+                )}
+                <span>
+                  {alreadyClaimed && lead.assignedManager !== activeManager?.name
+                    ? `Reclaim & Schedule Tour`
+                    : "Claim & Schedule Tour"}
+                </span>
+              </button>
+            )}
           </div>
         </div>
+
+        {activeManager && (
+          <p className="text-[10px] text-center text-warmstone-500 flex items-center justify-center gap-1.5">
+            <Mail className="w-3 h-3" />
+            Actions attributed to{" "}
+            <span className="font-semibold" style={{ color: activeManager.color }}>
+              {activeManager.name}
+            </span>{" "}
+            ({activeManager.colorLabel})
+          </p>
+        )}
       </div>
     </div>
   );

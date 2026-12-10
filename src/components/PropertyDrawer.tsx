@@ -27,20 +27,29 @@ import {
   Trash2,
   Users,
   Lock,
-  ShieldAlert,
+  UserPlus,
 } from "lucide-react";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { toast } from "sonner";
 import { fileToBase64, postSheetAction } from "@/lib/sheetsApi";
 import { parseDocLinks } from "@/lib/sheetTransforms";
+import {
+  HiddenFieldKey,
+  isFieldHidden,
+  serializeHiddenFields,
+  toggleHiddenField,
+} from "@/lib/tenantVisibility";
+import { FieldVisibilityToggle } from "./FieldVisibilityToggle";
 
 interface PropertyDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   property: any | null;
   activeRole: "OWNER" | "MANAGER";
+  payments?: any[];
   onRefresh: () => void;
   onOpenMaintenanceModal: (propertyId: string) => void;
+  onOpenAddTenant?: () => void;
 }
 
 export const PropertyDrawer: React.FC<PropertyDrawerProps> = ({
@@ -48,8 +57,10 @@ export const PropertyDrawer: React.FC<PropertyDrawerProps> = ({
   onClose,
   property,
   activeRole,
+  payments = [],
   onRefresh,
   onOpenMaintenanceModal,
+  onOpenAddTenant,
 }) => {
   const [selectedRoom, setSelectedRoom] = useState<any | null>(null);
   const [selectedTenant, setSelectedTenant] = useState<any | null>(null);
@@ -57,6 +68,7 @@ export const PropertyDrawer: React.FC<PropertyDrawerProps> = ({
   const [isEditingNotes, setIsEditingNotes] = useState<boolean>(false);
   const [noticeModalOpen, setNoticeModalOpen] = useState<boolean>(false);
   const [moveOutDate, setMoveOutDate] = useState<string>("2026-09-01");
+  const [savingVisibility, setSavingVisibility] = useState(false);
 
   // File Upload states (Geo Only)
   const [isUploadingDoc, setIsUploadingDoc] = useState(false);
@@ -81,13 +93,40 @@ export const PropertyDrawer: React.FC<PropertyDrawerProps> = ({
   };
 
   const handleSelectTenant = (tenant: any) => {
-    if (activeRole !== "OWNER") {
-      toast.info("Confidential Tenant Profile & Lease Agreements are restricted to Geo's Dashboard.");
-      return;
-    }
     setSelectedTenant(tenant);
     setEditingNotes(tenant.notes || "");
     setIsEditingNotes(false);
+  };
+
+  const tenantHidden = (tenant: any, key: HiddenFieldKey) =>
+    isFieldHidden(tenant?.hiddenFields, key);
+
+  const handleVisibilityToggle = async (key: HiddenFieldKey, hide: boolean) => {
+    if (!selectedTenant || activeRole !== "OWNER") return;
+    const next = toggleHiddenField(selectedTenant.hiddenFields || [], key, hide);
+    setSelectedTenant({ ...selectedTenant, hiddenFields: next });
+    setSavingVisibility(true);
+    try {
+      await postSheetAction({
+        action: "updateHiddenFields",
+        id: selectedTenant.id,
+        hiddenFields: serializeHiddenFields(next),
+      });
+      toast.success(
+        hide
+          ? `${key} hidden from Manager view`
+          : `${key} visible to Manager again`
+      );
+      onRefresh();
+    } catch {
+      setSelectedTenant({
+        ...selectedTenant,
+        hiddenFields: selectedTenant.hiddenFields || [],
+      });
+      toast.error("Failed to save visibility.");
+    } finally {
+      setSavingVisibility(false);
+    }
   };
 
   const handleSaveTenantNotes = async () => {
@@ -278,13 +317,24 @@ export const PropertyDrawer: React.FC<PropertyDrawerProps> = ({
                 <Wrench className="w-4 h-4 text-amber-500" />
                 <span>Property Maintenance & Work Orders ({tickets.length})</span>
               </h3>
-              <button
-                onClick={() => onOpenMaintenanceModal(property.id)}
-                className="px-3.5 py-1.5 bg-amber-800/60 hover:bg-amber-700/70 text-sand-100 border border-amber-600/40 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all shadow-sm"
-              >
-                <Plus className="w-3.5 h-3.5 text-amber-300" />
-                <span>{activeRole === "MANAGER" ? "Submit Work Order to Geo" : "Log Work Order"}</span>
-              </button>
+              <div className="flex items-center gap-2">
+                {activeRole === "OWNER" && onOpenAddTenant && (
+                  <button
+                    onClick={() => onOpenAddTenant()}
+                    className="px-3.5 py-1.5 bg-warmstone-800 hover:bg-warmstone-700 text-sand-100 border border-warmstone-700 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all"
+                  >
+                    <UserPlus className="w-3.5 h-3.5 text-amber-300" />
+                    <span>Add Tenant</span>
+                  </button>
+                )}
+                <button
+                  onClick={() => onOpenMaintenanceModal(property.id)}
+                  className="px-3.5 py-1.5 bg-amber-800/60 hover:bg-amber-700/70 text-sand-100 border border-amber-600/40 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all shadow-sm"
+                >
+                  <Plus className="w-3.5 h-3.5 text-amber-300" />
+                  <span>{activeRole === "MANAGER" ? "Submit Work Order to Geo" : "Log Work Order"}</span>
+                </button>
+              </div>
             </div>
 
             {tickets.length === 0 ? (
@@ -450,7 +500,7 @@ export const PropertyDrawer: React.FC<PropertyDrawerProps> = ({
                   {activeRole === "MANAGER" && (
                     <span className="text-[11px] text-warmstone-500 flex items-center gap-1">
                       <Lock className="w-3 h-3 text-amber-500/80" />
-                      <span>Lease documents restricted to Geo's View</span>
+                      <span>Some fields may be Owner-private</span>
                     </span>
                   )}
                 </div>
@@ -460,8 +510,17 @@ export const PropertyDrawer: React.FC<PropertyDrawerProps> = ({
 
                   if (tenantsInRoom.length === 0) {
                     return (
-                      <div className="p-6 bg-warmstone-900/40 rounded-2xl border border-dashed border-warmstone-800 text-xs text-warmstone-500 italic text-center">
-                        This room is currently vacant. Ready for incoming approved resident.
+                      <div className="p-6 bg-warmstone-900/40 rounded-2xl border border-dashed border-warmstone-800 text-xs text-warmstone-500 italic text-center space-y-3">
+                        <p>This room is currently vacant. Ready for incoming approved resident.</p>
+                        {activeRole === "OWNER" && onOpenAddTenant && (
+                          <button
+                            onClick={() => onOpenAddTenant()}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-800/60 text-sand-100 border border-amber-600/40 rounded-xl text-xs font-semibold"
+                          >
+                            <UserPlus className="w-3.5 h-3.5" />
+                            Add Tenant
+                          </button>
+                        )}
                       </div>
                     );
                   }
@@ -470,30 +529,37 @@ export const PropertyDrawer: React.FC<PropertyDrawerProps> = ({
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 font-sans">
                       {tenantsInRoom.map((t: any) => {
                         const isNotice = t.status === "NOTICE_GIVEN";
+                        const hideContact =
+                          activeRole === "MANAGER" && tenantHidden(t, "contactInfo");
+                        const hideRent =
+                          activeRole === "MANAGER" && tenantHidden(t, "monthlyRent");
 
                         return (
                           <div
                             key={t.id}
                             onClick={() => handleSelectTenant(t)}
-                            className={`p-4 rounded-2xl bg-warmstone-900 border transition-all flex flex-col justify-between group shadow-md space-y-3 ${
-                              activeRole === "OWNER"
-                                ? "border-warmstone-800 hover:border-amber-600/70 cursor-pointer hover:shadow-xl hover:shadow-amber-950/20"
-                                : "border-warmstone-800/80 cursor-default"
-                            }`}
+                            className="p-4 rounded-2xl bg-warmstone-900 border border-warmstone-800 hover:border-amber-600/70 cursor-pointer hover:shadow-xl hover:shadow-amber-950/20 transition-all flex flex-col justify-between group shadow-md space-y-3"
                           >
                             <div className="flex items-start justify-between gap-2">
                               <div className="flex items-center gap-3">
                                 <div className="w-10 h-10 rounded-xl bg-amber-950/40 text-amber-400 border border-amber-600/30 flex items-center justify-center font-bold text-sm">
-                                  {t.name.charAt(0)}
+                                  {(t.name || "?").charAt(0)}
                                 </div>
                                 <div>
                                   <h6 className="font-serif font-bold text-sand-100 text-sm group-hover:text-amber-300 transition-colors">
                                     {t.name}
                                   </h6>
-                                  <div className="text-xs text-warmstone-400 flex items-center gap-1.5 mt-0.5 font-sans">
-                                    <Phone className="w-3 h-3 text-warmstone-500" />
-                                    <span>{t.phone}</span>
-                                  </div>
+                                  {!hideContact && t.phone ? (
+                                    <div className="text-xs text-warmstone-400 flex items-center gap-1.5 mt-0.5 font-sans">
+                                      <Phone className="w-3 h-3 text-warmstone-500" />
+                                      <span>{t.phone}</span>
+                                    </div>
+                                  ) : null}
+                                  {!hideRent && t.monthlyRent ? (
+                                    <div className="text-[11px] text-warmstone-500 mt-0.5 font-mono">
+                                      {formatCurrency(t.monthlyRent)}/mo
+                                    </div>
+                                  ) : null}
                                 </div>
                               </div>
 
@@ -510,18 +576,10 @@ export const PropertyDrawer: React.FC<PropertyDrawerProps> = ({
 
                             <div className="pt-2 border-t border-warmstone-800/80 flex items-center justify-between text-xs text-warmstone-400">
                               <span>Move-In: {formatDate(t.moveInDate)}</span>
-
-                              {activeRole === "OWNER" ? (
-                                <span className="text-amber-400 group-hover:text-amber-300 font-semibold flex items-center gap-0.5">
-                                  <span>View Profile & Docs</span>
-                                  <ChevronRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
-                                </span>
-                              ) : (
-                                <span className="text-[10px] text-warmstone-500 flex items-center gap-1">
-                                  <Lock className="w-3 h-3 text-warmstone-600" />
-                                  <span>Geo Private</span>
-                                </span>
-                              )}
+                              <span className="text-amber-400 group-hover:text-amber-300 font-semibold flex items-center gap-0.5">
+                                <span>{activeRole === "OWNER" ? "View Profile & Docs" : "View Details"}</span>
+                                <ChevronRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
+                              </span>
                             </div>
                           </div>
                         );
@@ -546,10 +604,30 @@ export const PropertyDrawer: React.FC<PropertyDrawerProps> = ({
         </div>
       </div>
 
-      {/* 4. GEO-ONLY TENANT PROFILE & CONFIDENTIAL DOCUMENTS MODAL */}
-      {selectedTenant && activeRole === "OWNER" && (
+      {/* 4. TENANT PROFILE MODAL (Owner full + Manager with HiddenFields stripped) */}
+      {selectedTenant && (() => {
+        const isOwner = activeRole === "OWNER";
+        const hideContact = !isOwner && tenantHidden(selectedTenant, "contactInfo");
+        const hideRent = !isOwner && tenantHidden(selectedTenant, "monthlyRent");
+        const hideDeposit = !isOwner && tenantHidden(selectedTenant, "securityDeposit");
+        const hideLease = !isOwner && tenantHidden(selectedTenant, "leaseUrl");
+        const hideNotes = !isOwner && tenantHidden(selectedTenant, "privateNotes");
+        const hidePayments = !isOwner && tenantHidden(selectedTenant, "paymentHistory");
+        const tenantPayments = [
+          ...(selectedTenant.paymentHistory || []),
+          ...payments.filter(
+            (p) =>
+              (p.tenant?.name || p.rawSenderName || "").toLowerCase() ===
+                (selectedTenant.name || "").toLowerCase() &&
+              (p.property?.name || p.propertyName || "").toLowerCase().includes(
+                (property.name || "").toLowerCase().split(" ")[0] || ""
+              )
+          ),
+        ];
+
+        return (
         <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-in fade-in">
-          <div className="bg-warmstone-900 border border-warmstone-700 rounded-3xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 sm:p-7 shadow-2xl space-y-6 relative">
+          <div className="bg-warmstone-900 border border-warmstone-700 rounded-3xl max-w-2xl w-full max-h-[90vh] overflow-y-auto modal-scroll p-6 sm:p-7 shadow-2xl space-y-6 relative">
             {/* Header */}
             <div className="flex items-start justify-between border-b border-warmstone-800 pb-4">
               <div className="flex items-center gap-3">
@@ -568,11 +646,12 @@ export const PropertyDrawer: React.FC<PropertyDrawerProps> = ({
                           : "bg-oasis-950/40 text-oasis-300 border border-oasis-600/30"
                       }`}
                     >
-                      {selectedTenant.status.replace("_", " ")}
+                      {(selectedTenant.status || "ACTIVE").replace("_", " ")}
                     </span>
                   </div>
                   <p className="text-xs text-warmstone-400 mt-0.5">
-                    Geo's Confidential File • {selectedRoom?.roomNumber || "Room"} ({property.name})
+                    {isOwner ? "Geo's Confidential File" : "Resident File"} •{" "}
+                    {selectedRoom?.roomNumber || selectedTenant.roomNumber || "Room"} ({property.name})
                   </p>
                 </div>
               </div>
@@ -587,21 +666,35 @@ export const PropertyDrawer: React.FC<PropertyDrawerProps> = ({
 
             {/* Tenant Basic Specs */}
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs font-sans">
-              <div className="bg-warmstone-950 p-3.5 rounded-2xl border border-warmstone-800">
-                <span className="text-warmstone-500 text-[10px] uppercase font-bold">Phone</span>
-                <p className="font-semibold text-sand-100 mt-0.5 flex items-center gap-1">
-                  <Phone className="w-3.5 h-3.5 text-amber-400" />
-                  <span>{selectedTenant.phone}</span>
-                </p>
-              </div>
+              {!hideContact && (
+                <div className="bg-warmstone-950 p-3.5 rounded-2xl border border-warmstone-800">
+                  <div className="flex items-center justify-between">
+                    <span className="text-warmstone-500 text-[10px] uppercase font-bold">Phone</span>
+                    {isOwner && (
+                      <FieldVisibilityToggle
+                        fieldKey="contactInfo"
+                        hidden={tenantHidden(selectedTenant, "contactInfo")}
+                        onToggle={handleVisibilityToggle}
+                        disabled={savingVisibility}
+                      />
+                    )}
+                  </div>
+                  <p className="font-semibold text-sand-100 mt-0.5 flex items-center gap-1">
+                    <Phone className="w-3.5 h-3.5 text-amber-400" />
+                    <span>{selectedTenant.phone || "—"}</span>
+                  </p>
+                </div>
+              )}
 
-              <div className="bg-warmstone-950 p-3.5 rounded-2xl border border-warmstone-800">
-                <span className="text-warmstone-500 text-[10px] uppercase font-bold">Email</span>
-                <p className="font-semibold text-sand-100 mt-0.5 truncate flex items-center gap-1">
-                  <Mail className="w-3.5 h-3.5 text-amber-400" />
-                  <span className="truncate">{selectedTenant.email}</span>
-                </p>
-              </div>
+              {!hideContact && (
+                <div className="bg-warmstone-950 p-3.5 rounded-2xl border border-warmstone-800">
+                  <span className="text-warmstone-500 text-[10px] uppercase font-bold">Email</span>
+                  <p className="font-semibold text-sand-100 mt-0.5 truncate flex items-center gap-1">
+                    <Mail className="w-3.5 h-3.5 text-amber-400" />
+                    <span className="truncate">{selectedTenant.email || "—"}</span>
+                  </p>
+                </div>
+              )}
 
               <div className="bg-warmstone-950 p-3.5 rounded-2xl border border-warmstone-800">
                 <span className="text-warmstone-500 text-[10px] uppercase font-bold">Move-In Date</span>
@@ -610,6 +703,44 @@ export const PropertyDrawer: React.FC<PropertyDrawerProps> = ({
                   <span>{formatDate(selectedTenant.moveInDate)}</span>
                 </p>
               </div>
+
+              {!hideRent && (
+                <div className="bg-warmstone-950 p-3.5 rounded-2xl border border-warmstone-800">
+                  <div className="flex items-center justify-between">
+                    <span className="text-warmstone-500 text-[10px] uppercase font-bold">Monthly Rent</span>
+                    {isOwner && (
+                      <FieldVisibilityToggle
+                        fieldKey="monthlyRent"
+                        hidden={tenantHidden(selectedTenant, "monthlyRent")}
+                        onToggle={handleVisibilityToggle}
+                        disabled={savingVisibility}
+                      />
+                    )}
+                  </div>
+                  <p className="font-semibold text-sand-100 mt-0.5 font-serif">
+                    {formatCurrency(selectedTenant.monthlyRent || 0)}
+                  </p>
+                </div>
+              )}
+
+              {!hideDeposit && (
+                <div className="bg-warmstone-950 p-3.5 rounded-2xl border border-warmstone-800">
+                  <div className="flex items-center justify-between">
+                    <span className="text-warmstone-500 text-[10px] uppercase font-bold">Security Deposit</span>
+                    {isOwner && (
+                      <FieldVisibilityToggle
+                        fieldKey="securityDeposit"
+                        hidden={tenantHidden(selectedTenant, "securityDeposit")}
+                        onToggle={handleVisibilityToggle}
+                        disabled={savingVisibility}
+                      />
+                    )}
+                  </div>
+                  <p className="font-semibold text-sand-100 mt-0.5 font-serif">
+                    {formatCurrency(selectedTenant.securityDeposit || 0)}
+                  </p>
+                </div>
+              )}
 
               {selectedTenant.moveOutDate && (
                 <div className="bg-warmstone-950 p-3.5 rounded-2xl border border-amber-600/40 col-span-full">
@@ -622,90 +753,102 @@ export const PropertyDrawer: React.FC<PropertyDrawerProps> = ({
             </div>
 
             {/* Emergency Contact */}
-            {selectedTenant.emergencyContact && (
+            {selectedTenant.emergencyContact && !hideContact && (
               <div className="p-3.5 bg-warmstone-950 rounded-2xl border border-warmstone-800 text-xs text-warmstone-300">
                 <span className="font-semibold text-warmstone-400">Emergency Contact:</span>{" "}
                 <span className="text-sand-100 font-medium">{selectedTenant.emergencyContact}</span>
               </div>
             )}
 
-            {/* CONFIDENTIAL DOCUMENTS SECTION */}
+            {/* Lease / Documents */}
+            {!hideLease && (
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <h3 className="text-xs font-serif font-bold uppercase tracking-wider text-sand-200 flex items-center gap-2">
                   <FileCheck className="w-4 h-4 text-oasis-400" />
                   <span>Verified Tenant Documents ({parsedDocs.length})</span>
                 </h3>
+                {isOwner && (
+                  <FieldVisibilityToggle
+                    fieldKey="leaseUrl"
+                    hidden={tenantHidden(selectedTenant, "leaseUrl")}
+                    onToggle={handleVisibilityToggle}
+                    disabled={savingVisibility}
+                    compact={false}
+                  />
+                )}
               </div>
 
-              {/* Upload Document Form */}
-              <form
-                onSubmit={handleUploadDocument}
-                className="p-3.5 bg-warmstone-950 rounded-2xl border border-warmstone-800 space-y-2.5 text-xs font-sans"
-              >
-                <div className="font-semibold text-sand-200 flex items-center gap-1.5">
-                  <Upload className="w-3.5 h-3.5 text-amber-400" />
-                  <span>+ Upload Lease PDF, Government Photo ID, Proof of Income</span>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  <div>
-                    <select
-                      value={docCategory}
-                      onChange={(e) => setDocCategory(e.target.value)}
-                      className="w-full bg-warmstone-900 border border-warmstone-700 text-sand-100 rounded-xl px-2.5 py-1.5 text-xs focus:outline-none"
-                    >
-                      <option value="LEASE_AGREEMENT">Month-to-Month Lease</option>
-                      <option value="GOVERNMENT_ID">Government Photo ID</option>
-                      <option value="PROOF_OF_INCOME">Proof of Income / Pay Stub</option>
-                      <option value="HOUSE_RULES">Bohemian Oasis Rules Addendum</option>
-                      <option value="OTHER">Other Document</option>
-                    </select>
+              {/* Upload Document Form — Owner only */}
+              {isOwner && (
+                <form
+                  onSubmit={handleUploadDocument}
+                  className="p-3.5 bg-warmstone-950 rounded-2xl border border-warmstone-800 space-y-2.5 text-xs font-sans"
+                >
+                  <div className="font-semibold text-sand-200 flex items-center gap-1.5">
+                    <Upload className="w-3.5 h-3.5 text-amber-400" />
+                    <span>+ Upload Lease PDF, Government Photo ID, Proof of Income</span>
                   </div>
 
-                  <div>
-                    <input
-                      type="text"
-                      placeholder="Custom Label (Optional)"
-                      value={customDocName}
-                      onChange={(e) => setCustomDocName(e.target.value)}
-                      className="w-full bg-warmstone-900 border border-warmstone-700 text-sand-100 rounded-xl px-2.5 py-1.5 text-xs focus:outline-none"
-                    />
-                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div>
+                      <select
+                        value={docCategory}
+                        onChange={(e) => setDocCategory(e.target.value)}
+                        className="w-full bg-warmstone-900 border border-warmstone-700 text-sand-100 rounded-xl px-2.5 py-1.5 text-xs focus:outline-none"
+                      >
+                        <option value="LEASE_AGREEMENT">Month-to-Month Lease</option>
+                        <option value="GOVERNMENT_ID">Government Photo ID</option>
+                        <option value="PROOF_OF_INCOME">Proof of Income / Pay Stub</option>
+                        <option value="HOUSE_RULES">Bohemian Oasis Rules Addendum</option>
+                        <option value="OTHER">Other Document</option>
+                      </select>
+                    </div>
 
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="file"
-                      id={`doc-file-${selectedTenant.id}`}
-                      accept=".pdf,.png,.jpg,.jpeg,.docx"
-                      onChange={(e) => {
-                        if (e.target.files && e.target.files[0]) {
-                          setSelectedUploadFile(e.target.files[0]);
-                        }
-                      }}
-                      className="hidden"
-                    />
-                    <label
-                      htmlFor={`doc-file-${selectedTenant.id}`}
-                      className="flex-1 bg-warmstone-900 border border-warmstone-700 hover:border-warmstone-600 text-warmstone-300 rounded-xl px-2.5 py-1.5 text-xs truncate cursor-pointer text-center"
-                    >
-                      {selectedUploadFile ? selectedUploadFile.name : "Choose File"}
-                    </label>
+                    <div>
+                      <input
+                        type="text"
+                        placeholder="Custom Label (Optional)"
+                        value={customDocName}
+                        onChange={(e) => setCustomDocName(e.target.value)}
+                        className="w-full bg-warmstone-900 border border-warmstone-700 text-sand-100 rounded-xl px-2.5 py-1.5 text-xs focus:outline-none"
+                      />
+                    </div>
 
-                    <button
-                      type="submit"
-                      disabled={isUploadingDoc || !selectedUploadFile}
-                      className="px-3.5 py-1.5 bg-amber-700 hover:bg-amber-600 text-sand-50 font-bold rounded-xl text-xs disabled:opacity-40 shrink-0 shadow-md"
-                    >
-                      {isUploadingDoc ? "Saving..." : "Upload"}
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="file"
+                        id={`doc-file-${selectedTenant.id}`}
+                        accept=".pdf,.png,.jpg,.jpeg,.docx"
+                        onChange={(e) => {
+                          if (e.target.files && e.target.files[0]) {
+                            setSelectedUploadFile(e.target.files[0]);
+                          }
+                        }}
+                        className="hidden"
+                      />
+                      <label
+                        htmlFor={`doc-file-${selectedTenant.id}`}
+                        className="flex-1 bg-warmstone-900 border border-warmstone-700 hover:border-warmstone-600 text-warmstone-300 rounded-xl px-2.5 py-1.5 text-xs truncate cursor-pointer text-center"
+                      >
+                        {selectedUploadFile ? selectedUploadFile.name : "Choose File"}
+                      </label>
+
+                      <button
+                        type="submit"
+                        disabled={isUploadingDoc || !selectedUploadFile}
+                        className="px-3.5 py-1.5 bg-amber-700 hover:bg-amber-600 text-sand-50 font-bold rounded-xl text-xs disabled:opacity-40 shrink-0 shadow-md"
+                      >
+                        {isUploadingDoc ? "Saving..." : "Upload"}
+                      </button>
+                    </div>
                   </div>
-                </div>
-              </form>
+                </form>
+              )}
 
               {/* Documents List */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {parsedDocs.length === 0 ? (
+                {parsedDocs.length === 0 && !(selectedTenant.leaseUrl && !hideLease) ? (
                   <div className="col-span-full py-4 text-center text-xs text-warmstone-500 italic bg-warmstone-950/50 rounded-2xl border border-warmstone-800">
                     No documents uploaded yet for this resident.
                   </div>
@@ -742,52 +885,107 @@ export const PropertyDrawer: React.FC<PropertyDrawerProps> = ({
                           </div>
                         </div>
 
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteDocument(doc.id || doc.url)}
-                          className="p-1 text-warmstone-600 hover:text-terracotta-500 rounded-lg hover:bg-warmstone-900 opacity-0 group-hover:opacity-100 transition-opacity"
-                          title="Delete document"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        {isOwner && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteDocument(doc.id || doc.url)}
+                            className="p-1 text-warmstone-600 hover:text-terracotta-500 rounded-lg hover:bg-warmstone-900 opacity-0 group-hover:opacity-100 transition-opacity"
+                            title="Delete document"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                       </div>
                     );
                   })
                 )}
               </div>
             </div>
+            )}
 
-            {/* Notes & Move Out Notice Logger */}
-            <div className="bg-warmstone-950 p-4 rounded-2xl border border-warmstone-800 space-y-3 font-sans">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-sand-200">Geo's Confidential Notes</span>
-                {!isEditingNotes ? (
-                  <button
-                    onClick={() => setIsEditingNotes(true)}
-                    className="text-xs text-amber-400 hover:text-amber-300 font-semibold flex items-center gap-1"
-                  >
-                    <Edit2 className="w-3.5 h-3.5" />
-                    <span>Edit Notes</span>
-                  </button>
+            {/* Payment History */}
+            {!hidePayments && (
+              <div className="bg-warmstone-950 p-4 rounded-2xl border border-warmstone-800 space-y-3 font-sans">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-sand-200 flex items-center gap-1.5">
+                    <DollarSign className="w-3.5 h-3.5 text-amber-400" />
+                    Payment History
+                  </span>
+                  {isOwner && (
+                    <FieldVisibilityToggle
+                      fieldKey="paymentHistory"
+                      hidden={tenantHidden(selectedTenant, "paymentHistory")}
+                      onToggle={handleVisibilityToggle}
+                      disabled={savingVisibility}
+                      compact={false}
+                    />
+                  )}
+                </div>
+                {tenantPayments.length === 0 ? (
+                  <p className="text-xs text-warmstone-500 italic">No payment records yet.</p>
                 ) : (
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={handleSaveTenantNotes}
-                      className="px-2.5 py-1 bg-oasis-700 hover:bg-oasis-600 text-white rounded-lg text-xs font-semibold"
-                    >
-                      Save Notes
-                    </button>
-                    <button
-                      onClick={() => setIsEditingNotes(false)}
-                      className="px-2.5 py-1 bg-warmstone-800 text-warmstone-400 rounded-lg text-xs"
-                    >
-                      Cancel
-                    </button>
+                  <div className="space-y-1.5 max-h-36 overflow-y-auto modal-scroll">
+                    {tenantPayments.slice(0, 8).map((p: any, i: number) => (
+                      <div
+                        key={p.id || i}
+                        className="flex items-center justify-between text-[11px] bg-warmstone-900 px-2.5 py-1.5 rounded-lg border border-warmstone-850"
+                      >
+                        <span className="text-warmstone-400">
+                          {formatDate(p.date || p.transactionDate)} · {p.paymentMethod || p.Method || "—"}
+                        </span>
+                        <span className="font-serif font-bold text-sand-100">
+                          {formatCurrency(Number(p.amount) || 0)}
+                        </span>
+                      </div>
+                    ))}
                   </div>
                 )}
               </div>
+            )}
 
-              {isEditingNotes ? (
+            {/* Notes */}
+            {!hideNotes && (
+            <div className="bg-warmstone-950 p-4 rounded-2xl border border-warmstone-800 space-y-3 font-sans">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-sand-200">Private Notes</span>
+                <div className="flex items-center gap-2">
+                  {isOwner && (
+                    <FieldVisibilityToggle
+                      fieldKey="privateNotes"
+                      hidden={tenantHidden(selectedTenant, "privateNotes")}
+                      onToggle={handleVisibilityToggle}
+                      disabled={savingVisibility}
+                    />
+                  )}
+                  {isOwner && !isEditingNotes && (
+                    <button
+                      onClick={() => setIsEditingNotes(true)}
+                      className="text-xs text-amber-400 hover:text-amber-300 font-semibold flex items-center gap-1"
+                    >
+                      <Edit2 className="w-3.5 h-3.5" />
+                      <span>Edit Notes</span>
+                    </button>
+                  )}
+                  {isOwner && isEditingNotes && (
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={handleSaveTenantNotes}
+                        className="px-2.5 py-1 bg-oasis-700 hover:bg-oasis-600 text-white rounded-lg text-xs font-semibold"
+                      >
+                        Save Notes
+                      </button>
+                      <button
+                        onClick={() => setIsEditingNotes(false)}
+                        className="px-2.5 py-1 bg-warmstone-800 text-warmstone-400 rounded-lg text-xs"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {isOwner && isEditingNotes ? (
                 <textarea
                   rows={3}
                   value={editingNotes}
@@ -796,10 +994,11 @@ export const PropertyDrawer: React.FC<PropertyDrawerProps> = ({
                 />
               ) : (
                 <p className="text-xs text-warmstone-300 italic bg-warmstone-900 p-3 rounded-xl border border-warmstone-850">
-                  "{selectedTenant.notes || "No confidential notes recorded."}"
+                  &ldquo;{selectedTenant.notes || "No private notes recorded."}&rdquo;
                 </p>
               )}
             </div>
+            )}
 
             {/* Modal Actions */}
             <div className="border-t border-warmstone-800 pt-4 flex items-center justify-between gap-2">
@@ -810,7 +1009,7 @@ export const PropertyDrawer: React.FC<PropertyDrawerProps> = ({
                 Close Profile
               </button>
 
-              {selectedTenant.status !== "NOTICE_GIVEN" && (
+              {isOwner && selectedTenant.status !== "NOTICE_GIVEN" && (
                 <button
                   onClick={() => setNoticeModalOpen(true)}
                   className="px-3.5 py-2 bg-amber-950/60 hover:bg-amber-900/60 text-amber-300 border border-amber-600/40 rounded-xl text-xs font-bold transition-all"
@@ -821,7 +1020,8 @@ export const PropertyDrawer: React.FC<PropertyDrawerProps> = ({
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* Move Out Notice Modal */}
       {noticeModalOpen && selectedTenant && activeRole === "OWNER" && (

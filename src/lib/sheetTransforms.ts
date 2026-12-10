@@ -2,6 +2,11 @@
  * Normalize Google Sheet rows into the shapes the Bohemian Oasis UI expects.
  */
 
+import {
+  HiddenFieldKey,
+  parseHiddenFields,
+} from "@/lib/tenantVisibility";
+
 export const PROPERTY_CATALOG = [
   {
     id: "victory",
@@ -74,6 +79,8 @@ export type UiTenant = {
   email: string;
   moveInDate: string;
   monthlyRent: number;
+  securityDeposit: number;
+  leaseUrl: string;
   status: "ACTIVE" | "NOTICE_GIVEN" | "PAST";
   emergencyContact: string;
   notes: string;
@@ -82,13 +89,21 @@ export type UiTenant = {
   roomNumber: string;
   roomId: string;
   propertyId: string;
+  hiddenFields: HiddenFieldKey[];
+  paymentHistory: any[];
 };
 
 export function normalizeTenant(row: any): UiTenant {
   const propertyName = String(pick(row, "Property", "property", "house") || "VICTORY Valley Lodge");
   const meta = resolvePropertyMeta(propertyName);
-  const roomNumber = normalizeRoomLabel(pick(row, "Room", "room", "roomNumber"));
+  const roomNumber = normalizeRoomLabel(
+    pick(row, "Room", "room", "roomNumber", "Room/Bed", "Bed")
+  );
   const docs = parseDocLinks(pick(row, "Doc Links", "DocLinks", "documents", "Documents"));
+  const leaseUrl = String(
+    pick(row, "Lease Agreement", "leaseUrl", "Lease URL", "LeaseAgreement") || ""
+  );
+  // If lease URL present but not in docs, surface as a doc card
   const mappedDocs = docs.map((d: any, i: number) => ({
     id: d.id || d.url || `${i}-${d.name || "doc"}`,
     name: d.name || d.fileName || "Document",
@@ -99,24 +114,58 @@ export function normalizeTenant(row: any): UiTenant {
     verified: true,
     uploadDate: d.uploadedAt || d.uploadDate || "",
   }));
+  if (leaseUrl && !mappedDocs.some((d) => d.url === leaseUrl)) {
+    mappedDocs.unshift({
+      id: `lease-${leaseUrl}`,
+      name: "Lease Agreement",
+      type: "LEASE_AGREEMENT",
+      category: "LEASE_AGREEMENT",
+      url: leaseUrl,
+      size: "",
+      verified: true,
+      uploadDate: "",
+    });
+  }
 
-  const id = String(pick(row, "ID", "Id", "id") || `${meta.id}-${roomNumber}-${pick(row, "Resident Name", "name")}`);
+  const id = String(
+    pick(row, "ID", "Id", "id") ||
+      `${meta.id}-${roomNumber}-${pick(row, "Resident Name", "name")}`
+  );
+
+  let paymentHistory: any[] = [];
+  const rawHistory = pick(row, "Payment History", "paymentHistory");
+  if (Array.isArray(rawHistory)) paymentHistory = rawHistory;
+  else if (rawHistory) {
+    try {
+      const parsed = JSON.parse(String(rawHistory));
+      if (Array.isArray(parsed)) paymentHistory = parsed;
+    } catch {
+      paymentHistory = [];
+    }
+  }
 
   return {
     id,
     name: String(pick(row, "Resident Name", "name", "residentName") || "Unknown"),
-    phone: String(pick(row, "Phone", "phone") || "—"),
+    phone: String(pick(row, "Phone", "phone") || ""),
     email: String(pick(row, "Email", "email") || ""),
     moveInDate: String(pick(row, "Move-In Date", "moveInDate", "Move In Date") || ""),
     monthlyRent: Number(pick(row, "Monthly Rent", "monthlyRent", "rent") || 0) || 0,
+    securityDeposit:
+      Number(pick(row, "Security Deposit", "securityDeposit", "deposit") || 0) || 0,
+    leaseUrl,
     status: normalizeTenantStatus(pick(row, "Status", "status")),
     emergencyContact: String(pick(row, "Emergency Contact", "emergencyContact") || ""),
-    notes: String(pick(row, "Confidential Notes", "notes", "Notes") || ""),
+    notes: String(
+      pick(row, "Confidential Notes", "privateNotes", "notes", "Notes") || ""
+    ),
     documents: JSON.stringify(mappedDocs),
     propertyName: meta.name,
     roomNumber,
     roomId: `${meta.id}-${roomNumber}`,
     propertyId: meta.id,
+    hiddenFields: parseHiddenFields(pick(row, "HiddenFields", "Hidden Fields", "hiddenFields")),
+    paymentHistory,
   };
 }
 

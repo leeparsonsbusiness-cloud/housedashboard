@@ -20,6 +20,7 @@ interface HeaderProps {
   currentTab: Tab;
   onTabChange: (tab: Tab) => void;
   activeRole: "OWNER" | "MANAGER";
+  activeManager?: { name: string; color: string; colorLabel?: string } | null;
   onRoleChange: (role: "OWNER" | "MANAGER") => void;
   urgentAlertsCount: number;
   onLock: () => void;
@@ -31,6 +32,7 @@ export const Header: React.FC<HeaderProps> = ({
   currentTab,
   onTabChange,
   activeRole,
+  activeManager = null,
   onRoleChange,
   urgentAlertsCount,
   onLock,
@@ -146,10 +148,21 @@ export const Header: React.FC<HeaderProps> = ({
                     ? "bg-oasis-950/60 text-oasis-300 border border-oasis-600/50 shadow-sm"
                     : "text-[var(--bo-muted)] hover:text-[var(--bo-text)]"
                 }`}
-                title="Manager"
+                title={activeManager?.name ? `Manager · ${activeManager.name}` : "Manager"}
               >
-                <span>🛠️</span>
-                <span className="hidden md:inline">Manager</span>
+                {activeRole === "MANAGER" && activeManager?.color ? (
+                  <span
+                    className="w-2 h-2 rounded-full shrink-0"
+                    style={{ backgroundColor: activeManager.color }}
+                  />
+                ) : (
+                  <span>🛠️</span>
+                )}
+                <span className="hidden md:inline">
+                  {activeRole === "MANAGER" && activeManager?.name
+                    ? activeManager.name
+                    : "Manager"}
+                </span>
               </button>
             </div>
 

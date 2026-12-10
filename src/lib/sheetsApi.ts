@@ -42,9 +42,13 @@ function asArray(value: unknown): any[] {
   return Array.isArray(value) ? value : [];
 }
 
-/** Unified GET — never attach custom headers. */
-export async function fetchDashboard(): Promise<SheetDashboard> {
-  const url = withTokenQuery(getAppsScriptUrl());
+/** Unified GET — never attach custom headers. Pass role so Apps Script can strip HiddenFields for managers. */
+export async function fetchDashboard(
+  role: "owner" | "manager" = "owner"
+): Promise<SheetDashboard> {
+  let url = withTokenQuery(getAppsScriptUrl());
+  const sep = url.includes("?") ? "&" : "?";
+  url = `${url}${sep}role=${encodeURIComponent(role)}`;
   const res = await fetch(url);
   const data = await res.json();
 
@@ -171,5 +175,7 @@ export function csvRowToTenantPayload(row: Record<string, string>): Record<strin
     Status: get("Status", "paid") || "Active",
     "Emergency Contact": get("Emergency Contact", "emergencyContact"),
     "Confidential Notes": get("Confidential Notes", "notes"),
+    "Security Deposit": Number(get("Security Deposit", "securityDeposit") || 0) || 0,
+    HiddenFields: get("HiddenFields", "hiddenFields") || "",
   };
 }
