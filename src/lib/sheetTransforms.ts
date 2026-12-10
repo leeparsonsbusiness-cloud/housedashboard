@@ -331,12 +331,21 @@ export function normalizeReminder(row: any) {
     String(activeRaw).toLowerCase() === "yes" ||
     String(activeRaw) === "1";
 
+  const frequency = String(pick(row, "Frequency", "frequency") || "WEEKLY").toUpperCase();
+  const scheduleRaw = String(pick(row, "Schedule", "schedule", "dayOfWeek") || "MONDAY");
+  const timeOfDay = String(pick(row, "Time", "time", "timeOfDay") || "").trim();
+  const dayOfWeek =
+    frequency === "DAILY"
+      ? "DAILY"
+      : scheduleRaw.split("@")[0].trim().toUpperCase() || "MONDAY";
+
   return {
     id: String(pick(row, "ID", "Id", "id") || Math.random()),
     title: String(pick(row, "Title", "title") || "Duty"),
-    description: null as string | null,
-    frequency: String(pick(row, "Frequency", "frequency") || "WEEKLY").toUpperCase(),
-    dayOfWeek: String(pick(row, "Schedule", "schedule", "dayOfWeek") || "MONDAY").toUpperCase(),
+    description: String(pick(row, "Description", "description") || "") || null,
+    frequency,
+    dayOfWeek,
+    timeOfDay: timeOfDay || (scheduleRaw.includes("@") ? scheduleRaw.split("@")[1]?.trim() : ""),
     targetEmail: String(
       pick(row, "Assigned Email", "assignedEmail", "targetEmail") ||
         "leeparsonsbusiness@gmail.com"

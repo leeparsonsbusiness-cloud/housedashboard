@@ -16,6 +16,7 @@ import {
   User,
   Home,
   Calendar,
+  Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { postSheetAction } from "@/lib/sheetsApi";
@@ -28,7 +29,18 @@ interface OsintDossierModalProps {
   lead: LiveLead | null;
   activeManager?: ManagerProfile | null;
   onClaimed?: (lead: LiveLead) => void;
+  onRemoved?: (leadId: string) => void;
   onStatusUpdate?: (leadId: string, status: string, patch?: Partial<LiveLead>) => void;
+}
+
+function leadSheetPayload(lead: LiveLead, extra: Record<string, unknown> = {}) {
+  return {
+    rowNumber: lead.rowNumber || undefined,
+    phone: lead.phone,
+    email: lead.email,
+    name: lead.name,
+    ...extra,
+  };
 }
 
 function parseDossier(lead: LiveLead | null): Record<string, any> {
@@ -74,10 +86,12 @@ export const OsintDossierModal: React.FC<OsintDossierModalProps> = ({
   lead,
   activeManager = null,
   onClaimed,
+  onRemoved,
   onStatusUpdate,
 }) => {
   const [isSendingEmail, setIsSendingEmail] = useState(false);
   const [isClaiming, setIsClaiming] = useState(false);
+  const [isRemoving, setIsRemoving] = useState(false);
 
   if (!isOpen || !lead) return null;
 
@@ -102,27 +116,27 @@ export const OsintDossierModal: React.FC<OsintDossierModalProps> = ({
       DENIED: "Denied",
     };
     try {
-      if (lead.rowNumber) {
-        const sheetStatus = SHEET_STATUS[newStatus] || "New Lead";
-        const payload: Record<string, unknown> = {
-          action: "updateLead",
-          rowNumber: lead.rowNumber,
-          status: sheetStatus,
-        };
-        if (newStatus === "APPROVED" && activeManager) {
-          payload.assignedManager = lead.assignedManager || activeManager.name;
-          payload.managerColor = lead.managerColor || activeManager.color;
-        }
-        await postSheetAction(payload);
-        toast.success(`Applicant ${lead.name} moved to ${sheetStatus}`);
-        onStatusUpdate?.(lead.id, newStatus, {
-          status: newStatus,
-          sheetStatus,
-        });
-        onClose();
+      const sheetStatus = SHEET_STATUS[newStatus] || "New Lead";
+      const payload: Record<string, unknown> = leadSheetPayload(lead, {
+        action: "updateLead",
+        status: sheetStatus,
+      });
+      if (newStatus === "APPROVED" && activeManager) {
+        payload.assignedManager = lead.assignedManager || activeManager.name;
+        payload.managerColor = lead.managerColor || activeManager.color;
+      }
+      const res = await postSheetAction(payload);
+      if (res?.status === "error") {
+        toast.error(res.error || "Failed to update status.");
         return;
       }
-      toast.error("Missing sheet row for this lead.");
+      toast.success(`Applicant ${lead.name} moved to ${sheetStatus}`);
+      onStatusUpdate?.(lead.id, newStatus, {
+        status: newStatus,
+        sheetStatus,
+        rowNumber: Number(res?.rowNumber) || lead.rowNumber,
+      });
+      onClose();
     } catch {
       toast.error("Failed to update status.");
     }
@@ -133,29 +147,29 @@ export const OsintDossierModal: React.FC<OsintDossierModalProps> = ({
       toast.error("Manager session required to claim a tour.");
       return;
     }
-    if (!lead.rowNumber) {
-      toast.error("Missing sheet row for this lead.");
-      return;
-    }
     setIsClaiming(true);
     try {
-      await postSheetAction({
-        action: "updateLead",
-        rowNumber: lead.rowNumber,
-        status: "Tour Scheduled",
-        assignedManager: activeManager.name,
-        managerColor: activeManager.color,
-      });
+      const res = await postSheetAction(
+        leadSheetPayload(lead, {
+          action: "updateLead",
+          status: "Tour Scheduled",
+          assignedManager: activeManager.name,
+          managerColor: activeManager.color,
+        })
+      );
+      if (res?.status === "error") {
+        toast.error(res.error || "Failed to claim tour.");
+        return;
+      }
       const updated: LiveLead = {
         ...lead,
         status: "TOUR_SCHEDULED",
         sheetStatus: "Tour Scheduled",
         assignedManager: activeManager.name,
         managerColor: activeManager.color,
+        rowNumber: Number(res?.rowNumber) || lead.rowNumber,
       };
-      toast.success(
-        `Tour claimed by ${activeManager.name} · +100 XP`
-      );
+      toast.success(`Tour claimed by ${activeManager.name} · +100 XP`);
       onClaimed?.(updated);
       onStatusUpdate?.(lead.id, "TOUR_SCHEDULED", updated);
       onClose();
@@ -163,6 +177,33 @@ export const OsintDossierModal: React.FC<OsintDossierModalProps> = ({
       toast.error("Failed to claim tour. Check Apps Script deploy.");
     } finally {
       setIsClaiming(false);
+    }
+  };
+
+  const handleRemoveLead = async () => {
+    if (
+      !confirm(
+        `Remove ${lead.name} from the live pipeline? This deletes the row from Google Sheets.`
+      )
+    ) {
+      return;
+    }
+    setIsRemoving(true);
+    try {
+      const res = await postSheetAction(
+        leadSheetPayload(lead, { action: "deleteLead" })
+      );
+      if (res?.status === "error") {
+        toast.error(res.error || "Failed to remove lead.");
+        return;
+      }
+      toast.success(`${lead.name} removed from pipeline.`);
+      onRemoved?.(lead.id);
+      onClose();
+    } catch {
+      toast.error("Failed to remove lead. Redeploy Apps Script if needed.");
+    } finally {
+      setIsRemoving(false);
     }
   };
 
@@ -431,13 +472,27 @@ export const OsintDossierModal: React.FC<OsintDossierModalProps> = ({
           </pre>
         </div>
 
-        <div className="border-t border-warmstone-800 pt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <button
-            onClick={onClose}
-            className="px-4 py-2 bg-warmstone-800 hover:bg-warmstone-700 text-warmstone-300 rounded-xl text-xs font-semibold"
-          >
-            Close
-          </button>
+        <div className="border-t border-warmstone-800 pt-4 flex flex-col gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <button
+              onClick={onClose}
+              className="px-4 py-2 bg-warmstone-800 hover:bg-warmstone-700 text-warmstone-300 rounded-xl text-xs font-semibold"
+            >
+              Close
+            </button>
+            <button
+              onClick={handleRemoveLead}
+              disabled={isRemoving}
+              className="px-3.5 py-2 bg-warmstone-950 hover:bg-rose-950/40 text-rose-400 border border-rose-500/30 rounded-xl text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50"
+            >
+              {isRemoving ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Trash2 className="w-3.5 h-3.5" />
+              )}
+              Remove Lead
+            </button>
+          </div>
 
           <div className="flex flex-wrap items-center gap-2 justify-end">
             <button

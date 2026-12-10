@@ -12,6 +12,7 @@ import {
   Menu,
   X,
 } from "lucide-react";
+import { PUBLIC_WEBSITE_URL } from "@/lib/site";
 
 type Tab = "PROPERTIES" | "PIPELINE" | "LEDGER" | "MAINTENANCE" | "REMINDERS";
 
@@ -169,9 +170,11 @@ export const Header: React.FC<HeaderProps> = ({
             </button>
 
             <a
-              href="/"
+              href={PUBLIC_WEBSITE_URL}
+              target="_blank"
+              rel="noopener noreferrer"
               className="hidden sm:flex items-center gap-1.5 px-3 py-2 bg-[var(--bo-nav-bg)] hover:opacity-90 border border-[var(--bo-border)] text-[var(--bo-muted)] hover:text-[var(--bo-text)] rounded-2xl text-xs font-semibold transition-all"
-              title="Public website"
+              title="Public website — Bohemian Oasis Lodge"
             >
               <Globe className="w-3.5 h-3.5 text-[var(--bo-accent)]" />
               <span className="hidden md:inline">Website</span>
@@ -240,7 +243,9 @@ export const Header: React.FC<HeaderProps> = ({
           )}
           {navBtn("MAINTENANCE", "Maintenance", <Wrench className="w-4 h-4" />, true, true)}
           <a
-            href="/"
+            href={PUBLIC_WEBSITE_URL}
+            target="_blank"
+            rel="noopener noreferrer"
             className="flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold text-[var(--bo-muted)] w-full"
           >
             <Globe className="w-4 h-4 text-[var(--bo-accent)]" />

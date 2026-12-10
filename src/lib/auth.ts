@@ -20,6 +20,7 @@ export type StaffProfile = {
   color: string;
   colorLabel: string;
   active?: boolean;
+  email?: string;
 };
 
 export type AuthSession = {
@@ -266,6 +267,7 @@ export function normalizePublicStaffRow(raw: any, index = 0): StaffProfile | nul
   const colorLabel = String(
     raw.colorLabel || raw.ColorLabel || colorLabelFromColor(color)
   ).trim();
+  const email = String(raw.email || raw.Email || "").trim();
   return {
     id: String(raw.id || `staff-${index}`),
     name,
@@ -273,5 +275,6 @@ export function normalizePublicStaffRow(raw: any, index = 0): StaffProfile | nul
     color,
     colorLabel,
     active: raw.active !== false,
+    ...(email ? { email } : {}),
   };
 }

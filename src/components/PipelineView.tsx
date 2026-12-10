@@ -129,12 +129,30 @@ function pickField(raw: any, ...keys: string[]): string {
   return "";
 }
 
+function resolveRowNumber(raw: any): number {
+  const candidates = [
+    raw.rowNumber,
+    raw.RowNumber,
+    raw["Row Number"],
+    raw._row,
+    raw.__row,
+  ];
+  for (const c of candidates) {
+    const n = Number(c);
+    if (Number.isFinite(n) && n >= 2) return Math.floor(n);
+  }
+  const idNum = Number(raw.id);
+  if (Number.isFinite(idNum) && idNum >= 2 && Number.isInteger(idNum)) return idNum;
+  return 0;
+}
+
 function normalizeLead(raw: any): LiveLead {
   const sheetStatus = String(raw.Status || "").trim() || "New Lead";
   const columnId = mapSheetStatusToColumn(sheetStatus);
   const name = raw["Full Name"] || raw.name || "Unknown";
   const email = raw.Email || raw.email || "";
   const phone = raw.Phone || raw.phone || "Not provided";
+  const rowNumber = resolveRowNumber(raw);
   const screening =
     pickField(raw, "Screening Results", "screeningResults", "Background Status") ||
     "Pending";
@@ -173,8 +191,8 @@ function normalizeLead(raw: any): LiveLead {
   }
 
   return {
-    id: String(raw.rowNumber ?? raw.id ?? `${name}-${email}`),
-    rowNumber: Number(raw.rowNumber) || 0,
+    id: String(rowNumber || raw.id || `${name}-${email}-${phone}`),
+    rowNumber,
     name,
     email,
     phone,
@@ -251,6 +269,7 @@ export const PipelineView: React.FC<PipelineViewProps> = ({
   const [message, setMessage] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isResetting, setIsResetting] = useState(false);
+  const [isClearing, setIsClearing] = useState(false);
 
   const syncLeads = useCallback(async (opts?: { silent?: boolean }) => {
     const silent = opts?.silent ?? false;
@@ -310,9 +329,12 @@ export const PipelineView: React.FC<PipelineViewProps> = ({
     onLeadStatusChange?.(updated, newColumnId);
 
     try {
-      await postSheetAction({
+      const res = await postSheetAction({
         action: "updateLead",
-        rowNumber: lead.rowNumber,
+        rowNumber: lead.rowNumber || undefined,
+        phone: lead.phone,
+        email: lead.email,
+        name: lead.name,
         status: newSheetStatus,
         ...(extra?.assignedManager
           ? {
@@ -321,6 +343,18 @@ export const PipelineView: React.FC<PipelineViewProps> = ({
             }
           : {}),
       });
+      if (res?.status === "error") {
+        setLeads(previous);
+        toast.error(res.error || "Failed to update lead status. Reverted.");
+        return;
+      }
+      if (res?.rowNumber) {
+        setLeads((prev) =>
+          prev.map((l) =>
+            l.id === lead.id ? { ...l, rowNumber: Number(res.rowNumber) || l.rowNumber } : l
+          )
+        );
+      }
       const stageObj = PIPELINE_STAGES.find((s) => s.id === newColumnId);
       toast.success(`Moved ${lead.name} → ${stageObj?.label || newSheetStatus}`);
     } catch (err) {
@@ -381,23 +415,44 @@ export const PipelineView: React.FC<PipelineViewProps> = ({
 
     setIsSubmitting(true);
     try {
-      const res = await fetch("/api/webhooks/leads", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, phone, email, source, message, propertyInterest }),
+      // Sheet upsert with phone/email dedupe (bot-safe)
+      const sheetRes = await postSheetAction({
+        action: "addLead",
+        name,
+        phone,
+        email,
+        source,
+        message,
+        propertyInterest,
+        status: "New Lead",
       });
-      const data = await res.json();
-      if (res.ok) {
-        toast.success(`Lead ingested! Auto-responder SMS dispatched to ${phone}`);
-        setIsAddLeadModalOpen(false);
-        setName("");
-        setPhone("");
-        setEmail("");
-        setMessage("");
-        setPropertyInterest(PROPERTY_NAMES[0] || "VICTORY Valley Lodge");
+      if (sheetRes?.duplicate) {
+        toast.message("Lead already exists — skipped duplicate.");
+      } else if (sheetRes?.status === "error") {
+        toast.error(sheetRes.error || "Failed to save lead to sheet.");
+        return;
       } else {
-        toast.error(data.error || "Failed to create lead.");
+        toast.success(`Lead saved to live pipeline.`);
       }
+
+      // Best-effort local webhook (SMS / OSINT) — never creates sheet duplicates
+      try {
+        await fetch("/api/webhooks/leads", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name, phone, email, source, message, propertyInterest }),
+        });
+      } catch {
+        /* sheet is source of truth */
+      }
+
+      setIsAddLeadModalOpen(false);
+      setName("");
+      setPhone("");
+      setEmail("");
+      setMessage("");
+      setPropertyInterest(PROPERTY_NAMES[0] || "VICTORY Valley Lodge");
+      await syncLeads({ silent: true });
     } catch {
       toast.error("Error creating lead.");
     } finally {
@@ -405,10 +460,35 @@ export const PipelineView: React.FC<PipelineViewProps> = ({
     }
   };
 
+  const handleClearAllLeads = async () => {
+    if (
+      !confirm(
+        "Remove ALL leads from the Google Sheet pipeline? This clears test/real rows and cannot be undone."
+      )
+    ) {
+      return;
+    }
+    setIsClearing(true);
+    try {
+      const res = await postSheetAction({ action: "clearAllLeads" });
+      if (res?.status === "error") {
+        toast.error(res.error || "Failed to clear leads.");
+        return;
+      }
+      toast.success(`Cleared ${res?.cleared ?? "all"} leads from the sheet.`);
+      setLeads([]);
+      await syncLeads({ silent: true });
+    } catch {
+      toast.error("Failed to clear leads. Redeploy Apps Script if needed.");
+    } finally {
+      setIsClearing(false);
+    }
+  };
+
   const handleSimulateMonthlyReset = async () => {
     if (
       !confirm(
-        "Simulate 1st of Month Pipeline Reset? This will archive all Approved and Denied cards in the local archive and clear local pipeline history."
+        "Simulate 1st of Month Pipeline Reset? This archives Approved/Denied cards in the local archive."
       )
     ) {
       return;
@@ -553,6 +633,16 @@ export const PipelineView: React.FC<PipelineViewProps> = ({
           >
             <Plus className="w-4 h-4 text-amber-200" />
             <span>Ingest Inbound Lead</span>
+          </button>
+
+          <button
+            onClick={handleClearAllLeads}
+            disabled={isClearing}
+            className="flex items-center gap-2 px-3.5 py-2 bg-rose-950/40 hover:bg-rose-950/70 text-rose-300 border border-rose-700/40 rounded-xl text-xs font-semibold transition-all disabled:opacity-50"
+            title="Delete every lead row from the live Google Sheet"
+          >
+            {isClearing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
+            <span>{isClearing ? "Clearing…" : "Clear All Leads"}</span>
           </button>
 
           <button
@@ -792,6 +882,10 @@ export const PipelineView: React.FC<PipelineViewProps> = ({
         activeManager={activeManager}
         onClaimed={(updated) => {
           setLeads((prev) => prev.map((l) => (l.id === updated.id ? updated : l)));
+          setSelectedLead(null);
+        }}
+        onRemoved={(leadId) => {
+          setLeads((prev) => prev.filter((l) => l.id !== leadId));
           setSelectedLead(null);
         }}
         onStatusUpdate={(leadId, status, patch) => {

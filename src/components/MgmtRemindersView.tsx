@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   CalendarCheck2,
   Plus,
@@ -9,10 +9,12 @@ import {
   Send,
   X,
   Calendar,
+  Loader2,
+  Check,
 } from "lucide-react";
 import { toast } from "sonner";
 import { formatDate } from "@/lib/utils";
-import { postSheetAction } from "@/lib/sheetsApi";
+import { fetchActiveStaff, postSheetAction } from "@/lib/sheetsApi";
 
 interface MgmtReminder {
   id: string;
@@ -20,6 +22,7 @@ interface MgmtReminder {
   description: string | null;
   frequency: string;
   dayOfWeek: string;
+  timeOfDay?: string;
   targetEmail: string;
   isActive: boolean;
   lastSentAt: string | null;
@@ -31,6 +34,29 @@ interface MgmtRemindersViewProps {
   onRefresh?: () => void;
 }
 
+const FALLBACK_MANAGER_EMAILS: { name: string; email: string }[] = [
+  { name: "Lee", email: "leeparsonsbusiness@gmail.com" },
+  { name: "Lodge Ops", email: "bohemianoasislodge@gmail.com" },
+];
+
+const TIME_OPTIONS = [
+  "06:00",
+  "07:00",
+  "08:00",
+  "09:00",
+  "10:00",
+  "11:00",
+  "12:00",
+  "13:00",
+  "14:00",
+  "15:00",
+  "16:00",
+  "17:00",
+  "18:00",
+  "19:00",
+  "20:00",
+];
+
 export const MgmtRemindersView: React.FC<MgmtRemindersViewProps> = ({
   reminders = [],
   onRefresh,
@@ -41,18 +67,79 @@ export const MgmtRemindersView: React.FC<MgmtRemindersViewProps> = ({
   const [description, setDescription] = useState("");
   const [frequency, setFrequency] = useState("WEEKLY");
   const [dayOfWeek, setDayOfWeek] = useState("MONDAY");
-  const [targetEmail, setTargetEmail] = useState("leeparsonsbusiness@gmail.com");
+  const [timeOfDay, setTimeOfDay] = useState("09:00");
+  const [selectedEmails, setSelectedEmails] = useState<string[]>([
+    "leeparsonsbusiness@gmail.com",
+  ]);
+  const [customEmail, setCustomEmail] = useState("");
+  const [emailOptions, setEmailOptions] = useState(FALLBACK_MANAGER_EMAILS);
+  const [emailMenuOpen, setEmailMenuOpen] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const staff = await fetchActiveStaff();
+        if (cancelled) return;
+        const fromSheet = staff
+          .map((s: any) => ({
+            name: String(s.name || "Staff"),
+            email: String(s.email || "").trim(),
+          }))
+          .filter((s: { email: string }) => !!s.email);
+        const merged = [...FALLBACK_MANAGER_EMAILS];
+        fromSheet.forEach((s: { name: string; email: string }) => {
+          if (!merged.some((m) => m.email.toLowerCase() === s.email.toLowerCase())) {
+            merged.push(s);
+          }
+        });
+        setEmailOptions(merged);
+      } catch {
+        /* keep fallbacks */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const selectedLabel = useMemo(() => {
+    if (selectedEmails.length === 0) return "Select recipients…";
+    if (selectedEmails.length === 1) return selectedEmails[0];
+    return `${selectedEmails.length} recipients selected`;
+  }, [selectedEmails]);
+
+  const toggleEmail = (email: string) => {
+    setSelectedEmails((prev) =>
+      prev.includes(email) ? prev.filter((e) => e !== email) : [...prev, email]
+    );
+  };
+
+  const addCustomEmail = () => {
+    const clean = customEmail.trim().toLowerCase();
+    if (!clean || !clean.includes("@")) {
+      toast.error("Enter a valid email.");
+      return;
+    }
+    if (!selectedEmails.includes(clean)) {
+      setSelectedEmails((prev) => [...prev, clean]);
+    }
+    if (!emailOptions.some((o) => o.email.toLowerCase() === clean)) {
+      setEmailOptions((prev) => [...prev, { name: clean.split("@")[0], email: clean }]);
+    }
+    setCustomEmail("");
+  };
 
   const handleSendWeeklyEmail = async () => {
     setIsSending(true);
     try {
       await postSheetAction({
         action: "sendChecklistNow",
-        targetEmail: "leeparsonsbusiness@gmail.com",
+        targetEmail: selectedEmails.join(", ") || "leeparsonsbusiness@gmail.com",
       });
       toast.success("Checklist email dispatch requested.");
       onRefresh?.();
-    } catch (e) {
+    } catch {
       toast.error("Error sending management reminder email.");
     } finally {
       setIsSending(false);
@@ -65,22 +152,33 @@ export const MgmtRemindersView: React.FC<MgmtRemindersViewProps> = ({
       toast.error("Please enter a duty title.");
       return;
     }
+    if (selectedEmails.length === 0) {
+      toast.error("Select at least one recipient email.");
+      return;
+    }
+
+    const schedule =
+      frequency === "DAILY" ? timeOfDay : `${dayOfWeek}${timeOfDay ? ` @ ${timeOfDay}` : ""}`;
 
     try {
       await postSheetAction({
         action: "saveReminder",
         title: title.trim(),
         frequency,
-        schedule: dayOfWeek,
-        assignedEmail: targetEmail,
+        schedule,
+        timeOfDay,
+        assignedEmail: selectedEmails.join(", "),
         description: description.trim() || undefined,
       });
       toast.success("Management duty added to live sheet.");
       setTitle("");
       setDescription("");
+      setFrequency("WEEKLY");
+      setDayOfWeek("MONDAY");
+      setTimeOfDay("09:00");
       setIsAddOpen(false);
       onRefresh?.();
-    } catch (e) {
+    } catch {
       toast.error("Error creating management duty.");
     }
   };
@@ -94,7 +192,7 @@ export const MgmtRemindersView: React.FC<MgmtRemindersViewProps> = ({
       });
       toast.success(!currentStatus ? "Duty activated." : "Duty paused.");
       onRefresh?.();
-    } catch (e) {
+    } catch {
       toast.error("Failed to update status.");
     }
   };
@@ -107,32 +205,36 @@ export const MgmtRemindersView: React.FC<MgmtRemindersViewProps> = ({
       });
       toast.success("Duty removed.");
       onRefresh?.();
-    } catch (e) {
+    } catch {
       toast.error("Failed to delete duty.");
     }
   };
 
+  const resetAndClose = () => {
+    setIsAddOpen(false);
+    setEmailMenuOpen(false);
+  };
+
   return (
     <div className="space-y-6 animate-in fade-in">
-      <div className="bg-warmstone-900 border border-warmstone-800 rounded-3xl p-6 sm:p-7 shadow-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4 relative overflow-hidden">
-        <div className="space-y-1.5 z-10">
+      <div className="bg-warmstone-900 border border-warmstone-800 rounded-3xl p-5 sm:p-7 shadow-xl flex flex-col gap-4 relative overflow-hidden">
+        <div className="space-y-1.5 z-10 min-w-0">
           <div className="flex items-center gap-2 text-amber-500 font-serif font-bold text-xs uppercase tracking-widest">
-            <CalendarCheck2 className="w-4 h-4" />
+            <CalendarCheck2 className="w-4 h-4 shrink-0" />
             <span>Geo&apos;s Command • Manager Reminders</span>
           </div>
           <h1 className="text-xl sm:text-2xl font-serif font-bold text-sand-100 tracking-tight">
-            Weekly Manager Duties & Automated Reminders
+            Manager Duties & Automated Reminders
           </h1>
           <p className="text-xs text-warmstone-400 max-w-2xl leading-relaxed">
-            Live sheet duties automatically dispatch via email to House Managers at{" "}
-            <strong className="text-sand-200">{targetEmail}</strong>.
+            Duties dispatch to one or more manager emails on a weekly or daily schedule.
           </p>
         </div>
 
-        <div className="flex items-center gap-3 shrink-0 z-10">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 z-10">
           <button
             onClick={() => setIsAddOpen(true)}
-            className="px-4 py-2.5 bg-warmstone-800 hover:bg-warmstone-750 text-sand-200 border border-warmstone-700 rounded-2xl text-xs font-semibold flex items-center gap-1.5 transition-all shadow-md"
+            className="px-4 py-2.5 bg-warmstone-800 hover:bg-warmstone-750 text-sand-200 border border-warmstone-700 rounded-2xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all shadow-md"
           >
             <Plus className="w-4 h-4 text-amber-400" />
             <span>Add New Duty</span>
@@ -141,22 +243,21 @@ export const MgmtRemindersView: React.FC<MgmtRemindersViewProps> = ({
           <button
             onClick={handleSendWeeklyEmail}
             disabled={isSending}
-            className="px-5 py-2.5 bg-gradient-to-r from-amber-700 to-amber-800 hover:from-amber-600 hover:to-amber-700 text-sand-50 border border-amber-600/50 rounded-2xl text-xs font-bold flex items-center gap-2 transition-all shadow-lg shadow-amber-950/60 disabled:opacity-50"
+            className="px-4 py-2.5 bg-gradient-to-r from-amber-700 to-amber-800 hover:from-amber-600 hover:to-amber-700 text-sand-50 border border-amber-600/50 rounded-2xl text-xs font-bold flex items-center justify-center gap-2 transition-all shadow-lg shadow-amber-950/60 disabled:opacity-50"
           >
-            <Send className="w-3.5 h-3.5 text-amber-200" />
-            <span>{isSending ? "Dispatching..." : "Send Checklist Email to Manager Now"}</span>
+            <Send className="w-3.5 h-3.5 text-amber-200 shrink-0" />
+            <span className="text-center">
+              {isSending ? "Dispatching..." : "Send Checklist Email Now"}
+            </span>
           </button>
         </div>
       </div>
 
       <div className="space-y-3">
-        <div className="flex items-center justify-between px-1">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 px-1">
           <h2 className="text-xs font-bold uppercase tracking-wider text-warmstone-400">
             Active Operating Duties ({reminders.filter((r) => r.isActive).length} Scheduled)
           </h2>
-          <span className="text-xs text-warmstone-500">
-            Target Manager Email: <strong className="text-sand-300">{targetEmail}</strong>
-          </span>
         </div>
 
         {reminders.length === 0 ? (
@@ -169,17 +270,17 @@ export const MgmtRemindersView: React.FC<MgmtRemindersViewProps> = ({
             {reminders.map((reminder) => (
               <div
                 key={reminder.id}
-                className={`p-5 rounded-3xl border transition-all flex flex-col justify-between space-y-4 ${
+                className={`p-5 rounded-3xl border transition-all flex flex-col justify-between space-y-4 min-w-0 ${
                   reminder.isActive
                     ? "bg-warmstone-900/90 border-warmstone-800 shadow-md hover:border-amber-700/60"
                     : "bg-warmstone-950/40 border-warmstone-900 opacity-60"
                 }`}
               >
-                <div className="space-y-2">
+                <div className="space-y-2 min-w-0">
                   <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
                       <div
-                        className={`w-8 h-8 rounded-xl flex items-center justify-center font-bold text-xs ${
+                        className={`w-8 h-8 shrink-0 rounded-xl flex items-center justify-center font-bold text-xs ${
                           reminder.isActive
                             ? "bg-amber-950/60 text-amber-400 border border-amber-600/40"
                             : "bg-warmstone-800 text-warmstone-500"
@@ -187,13 +288,15 @@ export const MgmtRemindersView: React.FC<MgmtRemindersViewProps> = ({
                       >
                         <CalendarCheck2 className="w-4 h-4" />
                       </div>
-                      <h3 className="font-serif font-bold text-sand-100 text-sm leading-snug">
+                      <h3 className="font-serif font-bold text-sand-100 text-sm leading-snug truncate">
                         {reminder.title}
                       </h3>
                     </div>
 
-                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-oasis-950/60 text-oasis-300 border border-oasis-600/40 uppercase">
-                      {reminder.frequency} • {reminder.dayOfWeek}
+                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-oasis-950/60 text-oasis-300 border border-oasis-600/40 uppercase shrink-0">
+                      {reminder.frequency}
+                      {reminder.timeOfDay ? ` · ${reminder.timeOfDay}` : ""}
+                      {reminder.frequency !== "DAILY" ? ` · ${reminder.dayOfWeek}` : ""}
                     </span>
                   </div>
 
@@ -202,19 +305,24 @@ export const MgmtRemindersView: React.FC<MgmtRemindersViewProps> = ({
                       {reminder.description}
                     </p>
                   )}
+                  <p className="text-[10px] text-warmstone-500 pl-10 break-all">
+                    To: {reminder.targetEmail}
+                  </p>
                 </div>
 
-                <div className="pt-3 border-t border-warmstone-800/80 flex items-center justify-between text-xs text-warmstone-500">
-                  <div className="flex items-center gap-2 text-[11px]">
-                    <Clock className="w-3.5 h-3.5 text-warmstone-600" />
-                    <span>
+                <div className="pt-3 border-t border-warmstone-800/80 flex items-center justify-between gap-2 text-xs text-warmstone-500">
+                  <div className="flex items-center gap-2 text-[11px] min-w-0">
+                    <Clock className="w-3.5 h-3.5 text-warmstone-600 shrink-0" />
+                    <span className="truncate">
                       {reminder.lastSentAt
-                        ? `Last dispatched: ${formatDate(reminder.lastSentAt)}`
-                        : "Scheduled weekly"}
+                        ? `Last: ${formatDate(reminder.lastSentAt)}`
+                        : reminder.frequency === "DAILY"
+                          ? `Daily at ${reminder.timeOfDay || "09:00"}`
+                          : "Scheduled"}
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 shrink-0">
                     <button
                       onClick={() => handleToggleActive(reminder.id, reminder.isActive)}
                       className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-all ${
@@ -242,25 +350,25 @@ export const MgmtRemindersView: React.FC<MgmtRemindersViewProps> = ({
       </div>
 
       {isAddOpen && (
-        <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-in fade-in">
-          <div className="bg-warmstone-900 border border-warmstone-700 rounded-3xl max-w-lg w-full p-6 sm:p-7 shadow-2xl space-y-5">
-            <div className="flex items-start justify-between border-b border-warmstone-800 pb-4">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-amber-950/60 text-amber-400 border border-amber-600/40 flex items-center justify-center font-bold">
+        <div className="fixed inset-0 z-60 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/85 backdrop-blur-md animate-in fade-in">
+          <div className="bg-warmstone-900 border border-warmstone-700 rounded-t-3xl sm:rounded-3xl w-full max-w-lg max-h-[92vh] overflow-y-auto p-5 sm:p-7 shadow-2xl space-y-5 safe-area-pad">
+            <div className="flex items-start justify-between border-b border-warmstone-800 pb-4 gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 shrink-0 rounded-2xl bg-amber-950/60 text-amber-400 border border-amber-600/40 flex items-center justify-center font-bold">
                   <CalendarCheck2 className="w-5 h-5" />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <h2 className="text-lg font-serif font-bold text-sand-100">
                     Add Management Duty
                   </h2>
                   <p className="text-xs text-warmstone-400 mt-0.5">
-                    Saves permanently to the live Google Sheet reminders tab.
+                    Saves to the live Google Sheet reminders tab.
                   </p>
                 </div>
               </div>
               <button
-                onClick={() => setIsAddOpen(false)}
-                className="p-1.5 text-warmstone-400 hover:text-white rounded-xl hover:bg-warmstone-800"
+                onClick={resetAndClose}
+                className="p-1.5 text-warmstone-400 hover:text-white rounded-xl hover:bg-warmstone-800 shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -283,18 +391,18 @@ export const MgmtRemindersView: React.FC<MgmtRemindersViewProps> = ({
 
               <div>
                 <label className="block font-semibold uppercase tracking-wider text-warmstone-400 mb-1">
-                  Task Details & Instructions (Optional)
+                  Task Details (Optional)
                 </label>
                 <textarea
                   rows={3}
-                  placeholder="e.g. Check paper towels, refill dish soap, test kitchen sink disposal..."
+                  placeholder="e.g. Check paper towels, refill dish soap..."
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   className="w-full p-3 bg-warmstone-950 border border-warmstone-700 rounded-xl text-sand-100 focus:outline-none focus:border-amber-600 text-xs"
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold uppercase tracking-wider text-warmstone-400 mb-1">
                     Frequency
@@ -304,12 +412,32 @@ export const MgmtRemindersView: React.FC<MgmtRemindersViewProps> = ({
                     onChange={(e) => setFrequency(e.target.value)}
                     className="w-full px-3 py-2.5 bg-warmstone-950 border border-warmstone-700 rounded-xl text-sand-100 focus:outline-none focus:border-amber-600 text-xs"
                   >
+                    <option value="DAILY">Daily</option>
                     <option value="WEEKLY">Weekly</option>
                     <option value="BIWEEKLY">Every 2 Weeks</option>
                     <option value="MONTHLY">Monthly</option>
                   </select>
                 </div>
 
+                <div>
+                  <label className="block font-semibold uppercase tracking-wider text-warmstone-400 mb-1">
+                    Time of Day
+                  </label>
+                  <select
+                    value={timeOfDay}
+                    onChange={(e) => setTimeOfDay(e.target.value)}
+                    className="w-full px-3 py-2.5 bg-warmstone-950 border border-warmstone-700 rounded-xl text-sand-100 focus:outline-none focus:border-amber-600 text-xs"
+                  >
+                    {TIME_OPTIONS.map((t) => (
+                      <option key={t} value={t}>
+                        {t}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {frequency !== "DAILY" && (
                 <div>
                   <label className="block font-semibold uppercase tracking-wider text-warmstone-400 mb-1">
                     Day of Week
@@ -328,32 +456,95 @@ export const MgmtRemindersView: React.FC<MgmtRemindersViewProps> = ({
                     <option value="SUNDAY">Sunday</option>
                   </select>
                 </div>
-              </div>
+              )}
 
-              <div>
+              <div className="relative">
                 <label className="block font-semibold uppercase tracking-wider text-warmstone-400 mb-1">
-                  Recipient Email
+                  Recipients (multi-select)
                 </label>
-                <input
-                  type="email"
-                  value={targetEmail}
-                  onChange={(e) => setTargetEmail(e.target.value)}
-                  className="w-full px-3.5 py-2 bg-warmstone-950 border border-warmstone-700 rounded-xl text-sand-100 focus:outline-none focus:border-amber-600 text-xs"
-                />
-              </div>
-
-              <div className="border-t border-warmstone-800 pt-4 flex items-center justify-end gap-2">
                 <button
                   type="button"
-                  onClick={() => setIsAddOpen(false)}
-                  className="px-4 py-2 bg-warmstone-800 text-warmstone-300 rounded-xl text-xs font-semibold"
+                  onClick={() => setEmailMenuOpen((v) => !v)}
+                  className="w-full px-3.5 py-2.5 bg-warmstone-950 border border-warmstone-700 rounded-xl text-sand-100 text-left text-xs flex items-center justify-between gap-2"
+                >
+                  <span className="truncate">{selectedLabel}</span>
+                  <span className="text-warmstone-500 shrink-0">{emailMenuOpen ? "▴" : "▾"}</span>
+                </button>
+
+                {emailMenuOpen && (
+                  <div className="mt-2 w-full bg-warmstone-950 border border-warmstone-700 rounded-xl shadow-xl overflow-hidden">
+                    <div className="max-h-44 overflow-y-auto divide-y divide-warmstone-800">
+                      {emailOptions.map((opt) => {
+                        const selected = selectedEmails.includes(opt.email);
+                        return (
+                          <button
+                            key={opt.email}
+                            type="button"
+                            onClick={() => toggleEmail(opt.email)}
+                            className="w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-warmstone-900"
+                          >
+                            <span className="min-w-0">
+                              <span className="block text-sand-100 font-semibold truncate">
+                                {opt.name}
+                              </span>
+                              <span className="block text-[10px] text-warmstone-400 truncate">
+                                {opt.email}
+                              </span>
+                            </span>
+                            {selected && <Check className="w-4 h-4 text-oasis-400 shrink-0" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div className="p-2 border-t border-warmstone-800 flex gap-2">
+                      <input
+                        type="email"
+                        value={customEmail}
+                        onChange={(e) => setCustomEmail(e.target.value)}
+                        placeholder="Add another email…"
+                        className="flex-1 min-w-0 px-2.5 py-2 bg-warmstone-900 border border-warmstone-700 rounded-lg text-sand-100 text-xs"
+                      />
+                      <button
+                        type="button"
+                        onClick={addCustomEmail}
+                        className="px-3 py-2 bg-warmstone-800 text-sand-100 rounded-lg text-xs font-semibold shrink-0"
+                      >
+                        Add
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {selectedEmails.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 mt-2">
+                    {selectedEmails.map((email) => (
+                      <button
+                        key={email}
+                        type="button"
+                        onClick={() => toggleEmail(email)}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-amber-950/40 text-amber-200 border border-amber-700/40 text-[10px] max-w-full"
+                      >
+                        <span className="truncate">{email}</span>
+                        <X className="w-3 h-3 shrink-0" />
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="border-t border-warmstone-800 pt-4 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={resetAndClose}
+                  className="px-4 py-2.5 bg-warmstone-800 text-warmstone-300 rounded-xl text-xs font-semibold"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-amber-700 hover:bg-amber-600 text-sand-50 font-bold rounded-xl text-xs shadow-lg shadow-amber-950/50"
+                  className="px-5 py-2.5 bg-amber-700 hover:bg-amber-600 text-sand-50 font-bold rounded-xl text-xs shadow-lg shadow-amber-950/50 flex items-center justify-center gap-2"
                 >
+                  <Loader2 className="w-3.5 h-3.5 hidden" />
                   Save Management Duty
                 </button>
               </div>

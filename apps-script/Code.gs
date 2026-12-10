@@ -23,11 +23,12 @@ var STAFF_SHEET = 'Staff';
 
 /**
  * Staff tab columns (header row 1):
- * Name | PIN | Role | Color | Active
+ * Name | PIN | Role | Color | Active | Email
  *
  * Role: Owner | Manager (case-insensitive)
  * Active: TRUE / YES / 1 / Active (case-insensitive) — inactive rows cannot log in
  * Color: hex (#3B82F6) or named color (Blue, Purple, …)
+ * Email: optional — used for MGMT reminder multi-select
  */
 
 var HIDDEN_FIELD_MAP = {
@@ -170,14 +171,14 @@ function checkToken_(e, body) {
 function ensureStaffSheet_() {
   var ss = getSpreadsheet_();
   var sheet = ss.getSheetByName(STAFF_SHEET);
-  var headers = ['Name', 'PIN', 'Role', 'Color', 'Active'];
+  var headers = ['Name', 'PIN', 'Role', 'Color', 'Active', 'Email'];
   if (!sheet) {
     sheet = ss.insertSheet(STAFF_SHEET);
     sheet.appendRow(headers);
     // Seed defaults so first deploy is usable
-    sheet.appendRow(['Geo', '2026', 'Owner', '#D97706', 'TRUE']);
-    sheet.appendRow(['Lee', '1234', 'Manager', '#3B82F6', 'TRUE']);
-    sheet.appendRow(['Manager 2', '5678', 'Manager', '#A855F7', 'TRUE']);
+    sheet.appendRow(['Geo', '2026', 'Owner', '#D97706', 'TRUE', 'bohemianoasislodge@gmail.com']);
+    sheet.appendRow(['Lee', '1234', 'Manager', '#3B82F6', 'TRUE', 'leeparsonsbusiness@gmail.com']);
+    sheet.appendRow(['Manager 2', '5678', 'Manager', '#A855F7', 'TRUE', '']);
     return sheet;
   }
   if (sheet.getLastRow() === 0) {
@@ -280,12 +281,14 @@ function getPublicStaff_(activeOnly) {
     var name = String(pickStaffField_(row, ['Name', 'name', 'Full Name']) || '').trim();
     if (!name) continue;
     var colorInfo = resolveStaffColor_(pickStaffField_(row, ['Color', 'color', 'Badge Color']));
+    var email = String(pickStaffField_(row, ['Email', 'email', 'E-mail']) || '').trim();
     out.push({
       id: 'staff-' + (row.rowNumber || i + 1),
       name: name,
       role: role,
       color: colorInfo.color,
       colorLabel: colorInfo.colorLabel,
+      email: email,
       active: active
     });
   }
@@ -382,6 +385,11 @@ function doPost(e) {
     if (action === 'uploadTenantDoc') return handleUploadTenantDoc_(body);
     if (action === 'bulkImportTenants') return handleBulkImport_(body);
     if (action === 'updateLead') return handleUpdateLead_(body);
+    if (action === 'deleteLead' || action === 'removeLead') return handleDeleteLead_(body);
+    if (action === 'clearAllLeads' || action === 'clearTestLeads')
+      return handleClearAllLeads_(body);
+    if (action === 'addLead' || action === 'ingestLead' || action === 'upsertLead')
+      return handleAddLead_(body);
     if (action === 'logPayment' || action === 'updatePaymentStatus') {
       return jsonOut_({
         status: 'error',
@@ -582,12 +590,118 @@ function ensureLeadClaimHeaders_(sheet) {
   return headers;
 }
 
+function normalizePhoneDigits_(raw) {
+  return String(raw || '').replace(/\D/g, '');
+}
+
+function leadIdentityKey_(phone, email, name) {
+  var p = normalizePhoneDigits_(phone);
+  var e = String(email || '')
+    .trim()
+    .toLowerCase();
+  var n = String(name || '')
+    .trim()
+    .toLowerCase();
+  if (p && p.length >= 7) return 'p:' + p;
+  if (e) return 'e:' + e;
+  if (n) return 'n:' + n;
+  return '';
+}
+
+function ensureLeadBaseHeaders_(sheet) {
+  var needed = [
+    'Timestamp',
+    'Full Name',
+    'Email',
+    'Phone',
+    'Status',
+    'Source',
+    'Property Interest',
+    'Move In Date',
+    'Raw Notes',
+    'Screening Results',
+    'Grok OSINT Report',
+    'AssignedManager',
+    'ManagerColor'
+  ];
+  if (sheet.getLastRow() === 0) {
+    sheet.appendRow(needed);
+    return needed;
+  }
+  var headers = sheet.getRange(1, 1, 1, Math.max(sheet.getLastColumn(), 1)).getValues()[0].map(function (h) {
+    return String(h || '').trim();
+  });
+  needed.forEach(function (h) {
+    if (findHeaderIndex_(headers, h) < 0) {
+      sheet.getRange(1, headers.length + 1).setValue(h);
+      headers.push(h);
+    }
+  });
+  return headers;
+}
+
+/** Resolve a Leads sheet row by rowNumber, else Phone / Email / Name. */
+function findLeadRowNumber_(sheet, headers, body) {
+  var last = sheet.getLastRow();
+  var row = Number(body.rowNumber);
+  if (!isNaN(row) && isFinite(row) && row >= 2 && row <= last) return Math.floor(row);
+
+  var phoneIdx = findHeaderIndex_(headers, 'Phone');
+  if (phoneIdx < 0) phoneIdx = findHeaderIndex_(headers, 'phone');
+  var emailIdx = findHeaderIndex_(headers, 'Email');
+  if (emailIdx < 0) emailIdx = findHeaderIndex_(headers, 'email');
+  var nameIdx = findHeaderIndex_(headers, 'Full Name');
+  if (nameIdx < 0) nameIdx = findHeaderIndex_(headers, 'Name');
+
+  var wantPhone = normalizePhoneDigits_(body.phone || body.Phone);
+  var wantEmail = String(body.email || body.Email || '')
+    .trim()
+    .toLowerCase();
+  var wantName = String(body.name || body.fullName || body['Full Name'] || '')
+    .trim()
+    .toLowerCase();
+
+  if (last < 2) return 0;
+  var width = Math.max(headers.length, 1);
+  var values = sheet.getRange(2, 1, last - 1, width).getValues();
+  for (var i = 0; i < values.length; i++) {
+    var rPhone = phoneIdx >= 0 ? normalizePhoneDigits_(values[i][phoneIdx]) : '';
+    var rEmail =
+      emailIdx >= 0
+        ? String(values[i][emailIdx] || '')
+            .trim()
+            .toLowerCase()
+        : '';
+    var rName =
+      nameIdx >= 0
+        ? String(values[i][nameIdx] || '')
+            .trim()
+            .toLowerCase()
+        : '';
+    if (wantPhone && wantPhone.length >= 7 && rPhone && rPhone === wantPhone) return i + 2;
+    if (wantEmail && rEmail && rEmail === wantEmail) return i + 2;
+    if (wantName && rName && rName === wantName && (!wantPhone || !rPhone)) return i + 2;
+  }
+  return 0;
+}
+
 function handleUpdateLead_(body) {
   var ss = getSpreadsheet_();
   var sheet = ss.getSheetByName(LEADS_SHEET);
-  if (!sheet || !body.rowNumber) return jsonOut_({ status: 'error', error: 'Lead not found' });
+  if (!sheet) return jsonOut_({ status: 'error', error: 'Leads sheet missing' });
   var headers = ensureLeadClaimHeaders_(sheet);
-  var row = Number(body.rowNumber);
+  ensureLeadBaseHeaders_(sheet);
+  headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(function (h) {
+    return String(h || '').trim();
+  });
+
+  var row = findLeadRowNumber_(sheet, headers, body);
+  if (!row) {
+    return jsonOut_({
+      status: 'error',
+      error: 'Lead not found — missing sheet row. Try Sync Leads, then retry.'
+    });
+  }
 
   if (body.status !== undefined && body.status !== null) {
     var statusIdx = findHeaderIndex_(headers, 'Status');
@@ -614,8 +728,92 @@ function handleUpdateLead_(body) {
 
   return jsonOut_({
     status: 'success',
+    rowNumber: row,
     assignedManager: body.assignedManager || null,
     managerColor: body.managerColor || null
+  });
+}
+
+function handleDeleteLead_(body) {
+  var ss = getSpreadsheet_();
+  var sheet = ss.getSheetByName(LEADS_SHEET);
+  if (!sheet) return jsonOut_({ status: 'error', error: 'Leads sheet missing' });
+  var headers = sheet.getRange(1, 1, 1, Math.max(sheet.getLastColumn(), 1)).getValues()[0].map(function (h) {
+    return String(h || '').trim();
+  });
+  var row = findLeadRowNumber_(sheet, headers, body);
+  if (!row) return jsonOut_({ status: 'error', error: 'Lead not found' });
+  sheet.deleteRow(row);
+  return jsonOut_({ status: 'success', deletedRow: row });
+}
+
+/** Wipe all lead data rows (keeps header). Used to clear test pipeline. */
+function handleClearAllLeads_(body) {
+  var ss = getSpreadsheet_();
+  var sheet = ss.getSheetByName(LEADS_SHEET);
+  if (!sheet) return jsonOut_({ status: 'success', cleared: 0 });
+  var last = sheet.getLastRow();
+  if (last < 2) return jsonOut_({ status: 'success', cleared: 0 });
+  var cleared = last - 1;
+  sheet.deleteRows(2, cleared);
+  return jsonOut_({ status: 'success', cleared: cleared });
+}
+
+/**
+ * Upsert lead — skips insert when Phone or Email already exists (bot-safe hourly scans).
+ * Bots / Grok OSINT should call action: "addLead" instead of appending rows blindly.
+ */
+function handleAddLead_(body) {
+  var ss = getSpreadsheet_();
+  var sheet = ss.getSheetByName(LEADS_SHEET) || ss.insertSheet(LEADS_SHEET);
+  var headers = ensureLeadBaseHeaders_(sheet);
+  headers = ensureLeadClaimHeaders_(sheet);
+
+  var name = body.name || body.fullName || body['Full Name'] || '';
+  var email = body.email || body.Email || '';
+  var phone = body.phone || body.Phone || '';
+  var existing = findLeadRowNumber_(sheet, headers, {
+    rowNumber: body.rowNumber,
+    phone: phone,
+    email: email,
+    name: name
+  });
+
+  if (existing) {
+    // Optional status bump if provided, but never duplicate the row
+    if (body.status) {
+      var stIdx = findHeaderIndex_(headers, 'Status');
+      if (stIdx >= 0) sheet.getRange(existing, stIdx + 1).setValue(body.status);
+    }
+    return jsonOut_({
+      status: 'success',
+      duplicate: true,
+      rowNumber: existing,
+      message: 'Lead already exists — skipped duplicate insert.'
+    });
+  }
+
+  var rowMap = {};
+  rowMap['Timestamp'] = body.timestamp || new Date().toISOString();
+  rowMap['Full Name'] = name;
+  rowMap['Email'] = email;
+  rowMap['Phone'] = phone;
+  rowMap['Status'] = body.status || 'New Lead';
+  rowMap['Source'] = body.source || 'INBOUND';
+  rowMap['Property Interest'] = body.propertyInterest || body.property || '';
+  rowMap['Move In Date'] = body.moveInDate || '';
+  rowMap['Raw Notes'] = body.message || body.notes || body.initialMessage || '';
+  rowMap['Screening Results'] = body.screeningResults || 'Pending';
+  rowMap['Grok OSINT Report'] = body.grokOsintReport || body.osintReport || '';
+
+  var row = headers.map(function (h) {
+    return rowMap[h] !== undefined ? rowMap[h] : '';
+  });
+  sheet.appendRow(row);
+  return jsonOut_({
+    status: 'success',
+    duplicate: false,
+    rowNumber: sheet.getLastRow()
   });
 }
 
@@ -688,29 +886,61 @@ function handleUpdateWorkOrder_(body) {
   return jsonOut_({ status: 'error', error: 'Work order not found' });
 }
 
+function ensureReminderHeaders_(sheet) {
+  var needed = [
+    'ID',
+    'Title',
+    'Frequency',
+    'Schedule',
+    'Time',
+    'Assigned Email',
+    'Active',
+    'Last Sent',
+    'Description'
+  ];
+  if (sheet.getLastRow() === 0) {
+    sheet.appendRow(needed);
+    return needed;
+  }
+  var headers = sheet.getRange(1, 1, 1, Math.max(sheet.getLastColumn(), 1)).getValues()[0].map(function (h) {
+    return String(h || '').trim();
+  });
+  needed.forEach(function (h) {
+    if (findHeaderIndex_(headers, h) < 0) {
+      sheet.getRange(1, headers.length + 1).setValue(h);
+      headers.push(h);
+    }
+  });
+  return headers;
+}
+
 function handleSaveReminder_(body) {
   var ss = getSpreadsheet_();
   var sheet = ss.getSheetByName(REMINDERS_SHEET) || ss.insertSheet(REMINDERS_SHEET);
-  if (sheet.getLastRow() === 0) {
-    sheet.appendRow([
-      'ID',
-      'Title',
-      'Frequency',
-      'Schedule',
-      'Assigned Email',
-      'Active',
-      'Last Sent'
-    ]);
+  var headers = ensureReminderHeaders_(sheet);
+  var emails = body.assignedEmail || body.assignedEmails || body.targetEmail || '';
+  if (Array.isArray(emails)) emails = emails.join(', ');
+
+  var schedule = body.schedule || body.dayOfWeek || 'MONDAY';
+  if (String(body.frequency || '').toUpperCase() === 'DAILY') {
+    schedule = body.timeOfDay || body.time || schedule || '09:00';
   }
-  sheet.appendRow([
-    'R-' + Date.now(),
-    body.title || '',
-    body.frequency || 'WEEKLY',
-    body.schedule || 'MONDAY',
-    body.assignedEmail || '',
-    true,
-    ''
-  ]);
+
+  var rowMap = {
+    ID: 'R-' + Date.now(),
+    Title: body.title || '',
+    Frequency: body.frequency || 'WEEKLY',
+    Schedule: schedule,
+    Time: body.timeOfDay || body.time || '',
+    'Assigned Email': String(emails || ''),
+    Active: true,
+    'Last Sent': '',
+    Description: body.description || ''
+  };
+  var row = headers.map(function (h) {
+    return rowMap[h] !== undefined ? rowMap[h] : '';
+  });
+  sheet.appendRow(row);
   return jsonOut_({ status: 'success' });
 }
 
