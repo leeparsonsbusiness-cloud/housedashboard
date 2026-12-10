@@ -1,15 +1,19 @@
 "use client";
 
-import React, { useState } from "react";
-import { ShieldCheck, KeyRound, ArrowRight, Home, Lock } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { ShieldCheck, KeyRound, ArrowRight, Home, Lock, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import {
   AppRole,
   AuthSession,
+  StaffProfile,
   getManagerDirectory,
+  normalizePublicStaffRow,
   resolveLoginFromPin,
+  sessionFromStaff,
   verifyOwnerPin,
 } from "@/lib/auth";
+import { fetchActiveStaff, verifyStaffPin } from "@/lib/sheetsApi";
 
 interface PinLoginModalProps {
   onLogin: (session: AuthSession) => void;
@@ -27,45 +31,141 @@ export const PinLoginModal: React.FC<PinLoginModalProps> = ({
     mode === "elevate" ? "OWNER" : "MANAGER"
   );
   const [error, setError] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [staffDirectory, setStaffDirectory] = useState<StaffProfile[]>([]);
+  const [staffLoading, setStaffLoading] = useState(true);
   const isElevate = mode === "elevate";
-  const managers = getManagerDirectory();
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleanPin = pin.trim();
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      setStaffLoading(true);
+      try {
+        const rows = await fetchActiveStaff();
+        if (cancelled) return;
+        const normalized = rows
+          .map((r, i) => normalizePublicStaffRow(r, i))
+          .filter((s): s is StaffProfile => !!s && s.active !== false);
+        if (normalized.length > 0) {
+          setStaffDirectory(normalized);
+        } else {
+          // Fallback chips from env directory (managers only)
+          setStaffDirectory(
+            getManagerDirectory().map((m) => ({
+              id: m.id,
+              name: m.name,
+              role: "MANAGER" as const,
+              color: m.color,
+              colorLabel: m.colorLabel,
+              active: true,
+            }))
+          );
+        }
+      } catch {
+        if (!cancelled) {
+          setStaffDirectory(
+            getManagerDirectory().map((m) => ({
+              id: m.id,
+              name: m.name,
+              role: "MANAGER" as const,
+              color: m.color,
+              colorLabel: m.colorLabel,
+              active: true,
+            }))
+          );
+        }
+      } finally {
+        if (!cancelled) setStaffLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
-    if (isElevate) {
-      if (verifyOwnerPin(cleanPin)) {
-        toast.success("Owner access granted — Geo's View unlocked.");
-        onLogin({ role: "OWNER", manager: null });
+  const managerChips = staffDirectory.filter((s) => s.role === "MANAGER");
+
+  const finishLogin = (session: AuthSession, preferredRole?: AppRole) => {
+    if (preferredRole && session.role !== preferredRole) {
+      if (preferredRole === "OWNER") {
+        setError("That PIN belongs to a Manager. Select Manager, or enter an Owner PIN.");
         return;
       }
+      setError("That PIN is an Owner PIN. Select Geo's View, or enter a Manager PIN.");
+      return;
+    }
+
+    if (isElevate && session.role !== "OWNER") {
       setError("Incorrect Owner PIN. Financials remain locked.");
       return;
     }
 
-    const session = resolveLoginFromPin(cleanPin);
-    if (!session) {
-      setError("Invalid PIN.");
-      return;
-    }
-
-    // Soft preference: if they selected Owner but entered a manager pin, still allow
-    if (selectedRole === "OWNER" && session.role !== "OWNER") {
-      setError("That PIN belongs to a Manager. Select Manager, or enter Geo's Owner PIN.");
-      return;
-    }
-    if (selectedRole === "MANAGER" && session.role !== "MANAGER") {
-      setError("That PIN is Geo's Owner PIN. Select Geo's View, or enter a Manager PIN.");
-      return;
-    }
-
     if (session.role === "OWNER") {
-      toast.success("Authenticated as Geo (Owner)");
+      toast.success(
+        `Owner access granted — ${session.staff?.name || "Geo"}'s View unlocked.`
+      );
     } else {
-      toast.success(`Authenticated as ${session.manager?.name || "Manager"}`);
+      toast.success(`Authenticated as ${session.staff?.name || session.manager?.name || "Manager"}`);
     }
     onLogin(session);
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanPin = pin.trim();
+    if (!cleanPin) {
+      setError("Enter your PIN.");
+      return;
+    }
+
+    setIsSubmitting(true);
+    setError("");
+
+    try {
+      // Primary: match against active Staff rows in Google Sheets
+      const result = await verifyStaffPin(cleanPin);
+      if (result?.status === "success" && result.staff) {
+        const staff = normalizePublicStaffRow(result.staff);
+        if (staff) {
+          finishLogin(sessionFromStaff(staff), isElevate ? "OWNER" : selectedRole);
+          return;
+        }
+      }
+
+      // Fallback: local env PINs if Staff tab / Apps Script is unavailable
+      if (isElevate) {
+        if (verifyOwnerPin(cleanPin)) {
+          finishLogin(resolveLoginFromPin(cleanPin)!);
+          return;
+        }
+        setError(
+          result?.error ||
+            "Incorrect Owner PIN. Financials remain locked."
+        );
+        return;
+      }
+
+      const fallback = resolveLoginFromPin(cleanPin);
+      if (fallback) {
+        finishLogin(fallback, selectedRole);
+        return;
+      }
+
+      setError(result?.error || "Invalid or inactive PIN.");
+    } catch {
+      const fallback = resolveLoginFromPin(cleanPin);
+      if (fallback) {
+        if (isElevate && fallback.role !== "OWNER") {
+          setError("Incorrect Owner PIN. Financials remain locked.");
+        } else {
+          finishLogin(fallback, isElevate ? "OWNER" : selectedRole);
+        }
+      } else {
+        setError("Could not reach Staff directory. Check Apps Script deploy.");
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -88,8 +188,8 @@ export const PinLoginModal: React.FC<PinLoginModalProps> = ({
             </h1>
             <p className="text-xs text-warmstone-400 mt-0.5 tracking-wider uppercase font-sans">
               {isElevate
-                ? "Enter Geo's PIN to unlock financials & reminders"
-                : "Property Operations & Command Center"}
+                ? "Enter an Owner PIN from the Staff sheet"
+                : "Staff directory · Property Operations"}
             </p>
           </div>
         </div>
@@ -133,19 +233,28 @@ export const PinLoginModal: React.FC<PinLoginModalProps> = ({
         )}
 
         {!isElevate && selectedRole === "MANAGER" && (
-          <div className="flex flex-wrap justify-center gap-2 text-[10px]">
-            {managers.map((m) => (
-              <span
-                key={m.id}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-warmstone-700 bg-warmstone-950 text-warmstone-300"
-              >
-                <span
-                  className="w-2 h-2 rounded-full"
-                  style={{ backgroundColor: m.color }}
-                />
-                {m.name} · {m.colorLabel}
+          <div className="flex flex-wrap justify-center gap-2 text-[10px] min-h-[28px]">
+            {staffLoading ? (
+              <span className="inline-flex items-center gap-1.5 text-warmstone-500">
+                <Loader2 className="w-3 h-3 animate-spin" />
+                Loading Staff…
               </span>
-            ))}
+            ) : managerChips.length === 0 ? (
+              <span className="text-warmstone-500">No active managers in Staff sheet</span>
+            ) : (
+              managerChips.map((m) => (
+                <span
+                  key={m.id}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-warmstone-700 bg-warmstone-950 text-warmstone-300"
+                >
+                  <span
+                    className="w-2 h-2 rounded-full"
+                    style={{ backgroundColor: m.color }}
+                  />
+                  {m.name} · {m.colorLabel}
+                </span>
+              ))
+            )}
           </div>
         )}
 
@@ -155,8 +264,8 @@ export const PinLoginModal: React.FC<PinLoginModalProps> = ({
               {isElevate
                 ? "Owner Access Passcode"
                 : selectedRole === "OWNER"
-                  ? "Geo Owner PIN"
-                  : "Manager PIN"}
+                  ? "Owner PIN (Staff)"
+                  : "Manager PIN (Staff)"}
             </label>
             <div className="relative">
               <KeyRound className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-warmstone-500" />
@@ -171,7 +280,8 @@ export const PinLoginModal: React.FC<PinLoginModalProps> = ({
                   setError("");
                 }}
                 placeholder={isElevate ? "Enter Owner PIN" : "Enter PIN"}
-                className="w-full pl-10 pr-3 py-3 bg-warmstone-950 border border-warmstone-800 rounded-xl text-sand-100 focus:outline-none focus:border-amber-600 text-sm font-mono placeholder:text-warmstone-600 tracking-widest"
+                disabled={isSubmitting}
+                className="w-full pl-10 pr-3 py-3 bg-warmstone-950 border border-warmstone-800 rounded-xl text-sand-100 focus:outline-none focus:border-amber-600 text-sm font-mono placeholder:text-warmstone-600 tracking-widest disabled:opacity-60"
               />
             </div>
             {error && <p className="text-xs text-rose-400 mt-1.5">{error}</p>}
@@ -179,10 +289,20 @@ export const PinLoginModal: React.FC<PinLoginModalProps> = ({
 
           <button
             type="submit"
-            className="w-full py-3.5 bg-gradient-to-r from-amber-700 to-amber-800 hover:from-amber-600 hover:to-amber-700 text-sand-50 font-bold rounded-xl text-sm shadow-lg shadow-amber-950/60 flex items-center justify-center gap-2 transition-all group border border-amber-600/40"
+            disabled={isSubmitting}
+            className="w-full py-3.5 bg-gradient-to-r from-amber-700 to-amber-800 hover:from-amber-600 hover:to-amber-700 text-sand-50 font-bold rounded-xl text-sm shadow-lg shadow-amber-950/60 flex items-center justify-center gap-2 transition-all group border border-amber-600/40 disabled:opacity-60"
           >
-            <span>{isElevate ? "Unlock Geo's View" : "Enter Command Center"}</span>
-            <ArrowRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform text-amber-200" />
+            {isSubmitting ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>Checking Staff…</span>
+              </>
+            ) : (
+              <>
+                <span>{isElevate ? "Unlock Geo's View" : "Enter Command Center"}</span>
+                <ArrowRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform text-amber-200" />
+              </>
+            )}
           </button>
 
           {isElevate && onCancelElevate && (
@@ -198,7 +318,7 @@ export const PinLoginModal: React.FC<PinLoginModalProps> = ({
 
         <div className="pt-1 text-[11px] text-warmstone-500 flex items-center justify-center gap-1.5">
           <ShieldCheck className="w-3.5 h-3.5 text-oasis-500" />
-          <span>Bohemian Oasis Lodge • Private Operations</span>
+          <span>Staff PINs · Google Sheet · Active only</span>
         </div>
       </div>
     </div>

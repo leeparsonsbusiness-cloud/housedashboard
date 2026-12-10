@@ -33,6 +33,8 @@ export type SheetDashboard = {
   payments: any[];
   maintenance: any[];
   reminders: any[];
+  /** Active Staff directory (no PINs) when Apps Script returns it */
+  staff: any[];
   /** True when one or more ops arrays were missing from the response */
   backendPending: boolean;
   missingModules: string[];
@@ -65,9 +67,40 @@ export async function fetchDashboard(
     payments: asArray(data.payments),
     maintenance: asArray(data.maintenance),
     reminders: asArray(data.reminders),
+    staff: asArray(data.staff),
     backendPending: missingModules.length > 0,
     missingModules,
   };
+}
+
+/** Public active Staff directory from the Staff sheet (Name, Role, Color — no PINs). */
+export async function fetchActiveStaff(): Promise<any[]> {
+  let url = withTokenQuery(getAppsScriptUrl());
+  const sep = url.includes("?") ? "&" : "?";
+  url = `${url}${sep}view=staff`;
+  try {
+    const res = await fetch(url);
+    const data = await res.json();
+    if (Array.isArray(data.staff)) return data.staff;
+    return [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Match a PIN against active Staff rows server-side.
+ * Returns { status, staff } without ever sending the Staff PIN list to the client.
+ */
+export async function verifyStaffPin(pin: string): Promise<{
+  status: string;
+  staff?: any;
+  error?: string;
+}> {
+  return postSheetAction({
+    action: "verifyPin",
+    pin: String(pin || "").trim(),
+  });
 }
 
 /** Unified POST mutation — text/plain body to skip CORS preflight. */

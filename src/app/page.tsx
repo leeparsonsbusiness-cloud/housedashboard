@@ -30,6 +30,7 @@ import {
   ManagerProfile,
   loadManagerSession,
   persistManagerSession,
+  persistStaffSession,
 } from "@/lib/auth";
 
 export default function Home() {
@@ -105,6 +106,7 @@ export default function Home() {
     if (typeof window !== "undefined") {
       sessionStorage.setItem(AUTH_STORAGE.auth, "true");
     }
+    persistStaffSession(session.staff);
     if (session.role === "MANAGER" && session.manager) {
       setActiveManager(session.manager);
       persistManagerSession(session.manager);
@@ -128,6 +130,7 @@ export default function Home() {
     if (typeof window !== "undefined") {
       sessionStorage.removeItem(AUTH_STORAGE.auth);
       persistManagerSession(null);
+      persistStaffSession(null);
     }
   };
 

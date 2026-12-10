@@ -17,6 +17,16 @@ var LEADS_SHEET = 'Leads';
 var PAYMENTS_SHEET = 'Payments';
 var MAINTENANCE_SHEET = 'Maintenance';
 var REMINDERS_SHEET = 'Reminders';
+var STAFF_SHEET = 'Staff';
+
+/**
+ * Staff tab columns (header row 1):
+ * Name | PIN | Role | Color | Active
+ *
+ * Role: Owner | Manager (case-insensitive)
+ * Active: TRUE / YES / 1 / Active (case-insensitive) — inactive rows cannot log in
+ * Color: hex (#3B82F6) or named color (Blue, Purple, …)
+ */
 
 var HIDDEN_FIELD_MAP = {
   leaseUrl: ['Lease Agreement', 'leaseUrl', 'Lease URL', 'Doc Links'],
@@ -155,13 +165,180 @@ function checkToken_(e, body) {
   return String(token) === String(expected);
 }
 
+function ensureStaffSheet_() {
+  var ss = getSpreadsheet_();
+  var sheet = ss.getSheetByName(STAFF_SHEET);
+  var headers = ['Name', 'PIN', 'Role', 'Color', 'Active'];
+  if (!sheet) {
+    sheet = ss.insertSheet(STAFF_SHEET);
+    sheet.appendRow(headers);
+    // Seed defaults so first deploy is usable
+    sheet.appendRow(['Geo', '2026', 'Owner', '#D97706', 'TRUE']);
+    sheet.appendRow(['Lee', '1234', 'Manager', '#3B82F6', 'TRUE']);
+    sheet.appendRow(['Manager 2', '5678', 'Manager', '#A855F7', 'TRUE']);
+    return sheet;
+  }
+  if (sheet.getLastRow() === 0) {
+    sheet.appendRow(headers);
+    return sheet;
+  }
+  var existing = sheet.getRange(1, 1, 1, Math.max(sheet.getLastColumn(), 1)).getValues()[0];
+  var have = existing.map(function (h) {
+    return String(h || '').trim();
+  });
+  headers.forEach(function (h) {
+    if (findHeaderIndex_(have, h) < 0) {
+      sheet.getRange(1, have.length + 1).setValue(h);
+      have.push(h);
+    }
+  });
+  return sheet;
+}
+
+function isStaffActive_(raw) {
+  var v = String(raw == null ? '' : raw)
+    .trim()
+    .toLowerCase();
+  if (!v) return false;
+  return (
+    v === 'true' ||
+    v === 'yes' ||
+    v === 'y' ||
+    v === '1' ||
+    v === 'active' ||
+    v === 'on'
+  );
+}
+
+function normalizeStaffRole_(raw) {
+  var v = String(raw || '')
+    .trim()
+    .toLowerCase();
+  if (v === 'owner' || v === 'geo' || v === "geo's view" || v === 'admin') return 'OWNER';
+  if (v === 'manager' || v === 'mgr' || v === 'staff') return 'MANAGER';
+  return '';
+}
+
+function resolveStaffColor_(raw) {
+  var v = String(raw || '').trim();
+  if (!v) return { color: '#3B82F6', colorLabel: 'Blue' };
+  var named = {
+    blue: '#3B82F6',
+    purple: '#A855F7',
+    violet: '#8B5CF6',
+    amber: '#D97706',
+    gold: '#D97706',
+    orange: '#EA580C',
+    green: '#22C55E',
+    emerald: '#10B981',
+    red: '#EF4444',
+    rose: '#F43F5E',
+    slate: '#64748B',
+    teal: '#14B8A6'
+  };
+  var lower = v.toLowerCase();
+  if (named[lower]) return { color: named[lower], colorLabel: v };
+  if (/^#?[0-9a-fA-F]{6}$/.test(v)) {
+    var hex = v.charAt(0) === '#' ? v : '#' + v;
+    return { color: hex.toUpperCase(), colorLabel: hex.toUpperCase() };
+  }
+  return { color: v, colorLabel: v };
+}
+
+function pickStaffField_(row, names) {
+  for (var i = 0; i < names.length; i++) {
+    var want = String(names[i]).toLowerCase();
+    for (var key in row) {
+      if (!Object.prototype.hasOwnProperty.call(row, key)) continue;
+      if (String(key).toLowerCase() === want) {
+        var val = row[key];
+        if (val !== '' && val !== null && val !== undefined) return val;
+      }
+    }
+  }
+  return '';
+}
+
+/** Full staff rows (includes PIN) — server-side only. */
+function getStaffRows_() {
+  ensureStaffSheet_();
+  return sheetToObjects_(STAFF_SHEET);
+}
+
+/** Public staff directory — never includes PIN. */
+function getPublicStaff_(activeOnly) {
+  var rows = getStaffRows_();
+  var out = [];
+  for (var i = 0; i < rows.length; i++) {
+    var row = rows[i];
+    var active = isStaffActive_(pickStaffField_(row, ['Active', 'active', 'Status']));
+    if (activeOnly && !active) continue;
+    var role = normalizeStaffRole_(pickStaffField_(row, ['Role', 'role']));
+    if (!role) continue;
+    var name = String(pickStaffField_(row, ['Name', 'name', 'Full Name']) || '').trim();
+    if (!name) continue;
+    var colorInfo = resolveStaffColor_(pickStaffField_(row, ['Color', 'color', 'Badge Color']));
+    out.push({
+      id: 'staff-' + (row.rowNumber || i + 1),
+      name: name,
+      role: role,
+      color: colorInfo.color,
+      colorLabel: colorInfo.colorLabel,
+      active: active
+    });
+  }
+  return out;
+}
+
+function matchStaffByPin_(pin) {
+  var clean = String(pin || '').trim();
+  if (!clean) return null;
+  var rows = getStaffRows_();
+  for (var i = 0; i < rows.length; i++) {
+    var row = rows[i];
+    if (!isStaffActive_(pickStaffField_(row, ['Active', 'active', 'Status']))) continue;
+    var rowPin = String(pickStaffField_(row, ['PIN', 'Pin', 'pin', 'Passcode']) || '').trim();
+    if (!rowPin || rowPin !== clean) continue;
+    var role = normalizeStaffRole_(pickStaffField_(row, ['Role', 'role']));
+    if (!role) continue;
+    var name = String(pickStaffField_(row, ['Name', 'name', 'Full Name']) || '').trim();
+    if (!name) continue;
+    var colorInfo = resolveStaffColor_(pickStaffField_(row, ['Color', 'color', 'Badge Color']));
+    return {
+      id: 'staff-' + (row.rowNumber || i + 1),
+      name: name,
+      role: role,
+      color: colorInfo.color,
+      colorLabel: colorInfo.colorLabel,
+      active: true
+    };
+  }
+  return null;
+}
+
+function handleVerifyPin_(body) {
+  var matched = matchStaffByPin_(body.pin || body.PIN);
+  if (!matched) {
+    return jsonOut_({ status: 'error', error: 'Invalid or inactive PIN.' });
+  }
+  return jsonOut_({ status: 'success', staff: matched });
+}
+
 /**
  * GET ?role=owner|manager&token=...
+ * Optional: ?view=staff — returns only the public Staff directory (no PINs).
  */
 function doGet(e) {
   try {
     if (!checkToken_(e, null)) {
       return jsonOut_({ status: 'error', error: 'Unauthorized' });
+    }
+    var view = String((e && e.parameter && e.parameter.view) || '').toLowerCase();
+    if (view === 'staff') {
+      return jsonOut_({
+        status: 'success',
+        staff: getPublicStaff_(true)
+      });
     }
     var role = String((e && e.parameter && e.parameter.role) || 'owner').toLowerCase();
     var tenants = sheetToObjects_(TENANTS_SHEET);
@@ -174,7 +351,8 @@ function doGet(e) {
       tenants: tenants,
       payments: sheetToObjects_(PAYMENTS_SHEET),
       maintenance: sheetToObjects_(MAINTENANCE_SHEET),
-      reminders: sheetToObjects_(REMINDERS_SHEET)
+      reminders: sheetToObjects_(REMINDERS_SHEET),
+      staff: getPublicStaff_(true)
     });
   } catch (err) {
     return jsonOut_({ status: 'error', error: String(err) });
@@ -193,6 +371,7 @@ function doPost(e) {
     }
 
     var action = body.action;
+    if (action === 'verifyPin' || action === 'loginWithPin') return handleVerifyPin_(body);
     if (action === 'addTenant') return handleAddTenant_(body);
     if (action === 'updateTenant' || action === 'updateTenantNotes')
       return handleUpdateTenant_(body);
