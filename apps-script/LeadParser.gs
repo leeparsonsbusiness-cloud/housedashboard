@@ -110,7 +110,7 @@ function getOrCreateLabel_(name) {
 }
 
 // ---- v2: manager alerts, application-on-approval, reminder dispatch ----
-var APPLICATION_LINK = ''; // <-- paste the application form link here
+var APPLICATION_LINK = 'https://www.bohemianoasislodge.com/application/';
 var MANAGER_EMAILS = ["leeparsonsbusiness@gmail.com", "thebrianhustle@gmail.com", "iam.nonso@icloud.com", "latrellwhite003@gmail.com", "sablesixx@gmail.com", "chinejunwoko@gmail.com", "alannabryant@gmail.com"];
 var MOTIVATIONS = [
   'Claim the tour, fill the house. Every empty bunk is money sleeping.',
