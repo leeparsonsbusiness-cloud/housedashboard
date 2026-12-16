@@ -55,7 +55,7 @@ const COLOR_LABELS: Record<string, string> = {
 };
 
 export function colorLabelFromColor(color: string, fallback?: string): string {
-  if (fallback && fallback.trim()) return fallback.trim();
+  if (fallback && fallback.trim() && !fallback.trim().startsWith("#")) return fallback.trim();
   const hex = String(color || "").trim().toUpperCase();
   return COLOR_LABELS[hex] || hex || "Blue";
 }
@@ -66,7 +66,7 @@ export function staffToManagerProfile(staff: StaffProfile): ManagerProfile {
     name: staff.name,
     pin: "",
     color: staff.color,
-    colorLabel: staff.colorLabel || colorLabelFromColor(staff.color),
+    colorLabel: colorLabelFromColor(staff.color, staff.colorLabel),
   };
 }
 
@@ -75,7 +75,7 @@ export function sessionFromStaff(staff: StaffProfile): AuthSession {
   const profile: StaffProfile = {
     ...staff,
     role,
-    colorLabel: staff.colorLabel || colorLabelFromColor(staff.color),
+    colorLabel: colorLabelFromColor(staff.color, staff.colorLabel),
   };
   return {
     role,
@@ -99,7 +99,7 @@ export function getManagerDirectory(): ManagerProfile[] {
           name: String(m.name || `Manager ${i + 1}`),
           pin: String(m.pin || "").trim(),
           color: String(m.color || "#3B82F6"),
-          colorLabel: String(m.colorLabel || colorLabelFromColor(m.color, "Blue")),
+          colorLabel: colorLabelFromColor(m.color, m.colorLabel),
         }));
       }
     } catch {
@@ -219,7 +219,7 @@ export function loadManagerSession(): ManagerProfile | null {
     name,
     pin: "",
     color,
-    colorLabel: colorLabel || "Blue",
+    colorLabel: colorLabelFromColor(color, colorLabel || ""),
   };
 }
 
@@ -253,7 +253,7 @@ export function loadStaffSession(): StaffProfile | null {
     name,
     role,
     color,
-    colorLabel: colorLabel || colorLabelFromColor(color),
+    colorLabel: colorLabelFromColor(color, colorLabel || ""),
   };
 }
 
@@ -265,7 +265,7 @@ export function normalizePublicStaffRow(raw: any, index = 0): StaffProfile | nul
   const role: AppRole = roleRaw === "OWNER" ? "OWNER" : "MANAGER";
   const color = String(raw.color || raw.Color || "#3B82F6").trim() || "#3B82F6";
   const colorLabel = String(
-    raw.colorLabel || raw.ColorLabel || colorLabelFromColor(color)
+    colorLabelFromColor(color, String(raw.colorLabel || raw.ColorLabel || ""))
   ).trim();
   const email = String(raw.email || raw.Email || "").trim();
   return {
