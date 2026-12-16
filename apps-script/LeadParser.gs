@@ -56,7 +56,7 @@ function parseLeadMessage_(msg) {
   var hay = (subject + '\n' + body).toLowerCase();
   // Hard exclusions: platform digests/marketing, internal mail, our own notifications.
   if (/team@spareroom\.com|noreply|no-reply|newsletter|saved search|new listings|digest/.test(from.toLowerCase() + ' ' + hay.slice(0, 400))) return null;
-  if (/leeparsonsbusiness@gmail\.com|leeparsonsbol@gmail\.com|studentartisthousing@gmail\.com/.test(from.toLowerCase())) return null;
+  if (/leeparsonsbusiness@gmail\.com|leeparsonsbol@gmail\.com|studentartisthousing@gmail\.com/.test(from.toLowerCase()) && !/\[BOL TEST\]/i.test(subject)) return null;
   var source = /spareroom/.test(from.toLowerCase()) ? 'SpareRoom'
     : /craigslist/.test(from.toLowerCase()) ? 'Craigslist' : 'Email';
   // Name: "Name: X" in body, else sender display name, else subject lead-in.
