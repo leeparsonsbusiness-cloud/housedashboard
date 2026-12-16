@@ -15,6 +15,19 @@ import {
 } from "@/lib/auth";
 import { fetchActiveStaff, verifyStaffPin } from "@/lib/sheetsApi";
 
+// House + contact overlay for staff chips (Staff sheet holds name/role/color/PIN;
+// house/phone live here until the Apps Script backend serves them).
+const STAFF_DIRECTORY: Record<string, { house: string; phone: string; email: string }> = {
+  "Lee": { house: "Victory House", phone: "440-714-4678", email: "leeparsonsbusiness@gmail.com" },
+  "Brian Felton": { house: "Victory House", phone: "818-943-1914", email: "thebrianhustle@gmail.com" },
+  "Saul Clicker": { house: "Fig House", phone: "", email: "iam.nonso@icloud.com" },
+  "Latrell W": { house: "Fig House", phone: "904-574-5077", email: "latrellwhite003@gmail.com" },
+  "Matt Sable": { house: "West Adams", phone: "(310) 995-7622", email: "sablesixx@gmail.com" },
+  "Chenadu Nwoko": { house: "West Adams", phone: "872 - 294-4188", email: "chinejunwoko@gmail.com" },
+  "Alanna Bryant": { house: "West Adams", phone: "323-492-2336", email: "alannabryant@gmail.com" },
+  "Eric": { house: "Fig House", phone: "", email: "" },
+};
+
 interface PinLoginModalProps {
   onLogin: (session: AuthSession) => void;
   mode?: "login" | "elevate";
@@ -34,6 +47,7 @@ export const PinLoginModal: React.FC<PinLoginModalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [staffDirectory, setStaffDirectory] = useState<StaffProfile[]>([]);
   const [staffLoading, setStaffLoading] = useState(true);
+  const [contactFor, setContactFor] = useState<string | null>(null);
   const isElevate = mode === "elevate";
 
   useEffect(() => {
@@ -242,18 +256,41 @@ export const PinLoginModal: React.FC<PinLoginModalProps> = ({
             ) : managerChips.length === 0 ? (
               <span className="text-warmstone-500">No active managers in Staff sheet</span>
             ) : (
-              managerChips.map((m) => (
-                <span
-                  key={m.id}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-warmstone-700 bg-warmstone-950 text-warmstone-300"
-                >
-                  <span
-                    className="w-2 h-2 rounded-full"
-                    style={{ backgroundColor: m.color }}
-                  />
-                  {m.name} · {m.colorLabel}
-                </span>
-              ))
+              managerChips.map((m) => {
+                const dir = STAFF_DIRECTORY[m.name];
+                const open = contactFor === m.id;
+                return (
+                  <span key={m.id} className="inline-flex flex-col items-center">
+                    <button
+                      type="button"
+                      onClick={() => setContactFor(open ? null : m.id)}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-warmstone-700 bg-warmstone-950 text-warmstone-300 hover:border-warmstone-500 transition-colors"
+                    >
+                      <span
+                        className="w-2 h-2 rounded-full"
+                        style={{ backgroundColor: m.color }}
+                      />
+                      {m.name}{dir?.house ? ` · ${dir.house}` : ""}
+                    </button>
+                    {open && (
+                      <span className="mt-1.5 block rounded-xl border border-warmstone-700 bg-warmstone-950 px-3 py-2 text-left text-[11px] leading-relaxed text-warmstone-300">
+                        <span className="block font-bold text-sand-100">{m.name}</span>
+                        {dir?.house && <span className="block">House: {dir.house}</span>}
+                        {dir?.phone ? (
+                          <a className="block text-amber-400" href={`tel:${dir.phone}`}>Call/Text: {dir.phone}</a>
+                        ) : (
+                          <span className="block text-warmstone-500">Phone: not on file</span>
+                        )}
+                        {(dir?.email || m.email) ? (
+                          <a className="block text-amber-400 break-all" href={`mailto:${dir?.email || m.email}`}>{dir?.email || m.email}</a>
+                        ) : (
+                          <span className="block text-warmstone-500">Email: not on file</span>
+                        )}
+                      </span>
+                    )}
+                  </span>
+                );
+              })
             )}
           </div>
         )}
