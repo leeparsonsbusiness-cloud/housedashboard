@@ -14,7 +14,7 @@ var DASHBOARD_ENDPOINT = 'https://script.google.com/macros/s/AKfycbwp7wKLlfP6Hnc
 var PROCESSED_LABEL = 'lead-parser/processed';
 var SKIP_LABEL = 'lead-parser/skipped';
 // Allowlisted lead sources only. Direct mail must also match lead keywords below.
-var SEARCH_QUERY = 'in:inbox newer_than:14d -label:' + PROCESSED_LABEL + ' -label:' + SKIP_LABEL +
+var SEARCH_QUERY = '(in:inbox OR in:spam) newer_than:14d -label:' + PROCESSED_LABEL + ' -label:' + SKIP_LABEL +
   ' (from:(spareroom.com OR craigslist.org) OR subject:(room OR rent OR tour OR "move in" OR bunk OR housing))';
 
 function installLeadParserTrigger() {
