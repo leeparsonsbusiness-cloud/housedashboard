@@ -85,7 +85,8 @@ function parseLeadMessage_(msg) {
     source: source,
     propertyInterest: property,
     message: ('Subject: ' + subject + '\nFrom: ' + from + '\n\n' + body).slice(0, 3000),
-    timestamp: msg.getDate().toISOString()
+    timestamp: msg.getDate().toISOString(),
+    test: /\[BOL TEST\]/i.test(subject)
   };
 }
 
@@ -128,7 +129,8 @@ function processBolLeadsV2() {
 
 function alertManagersNewLead_(lead) {
   if (!MANAGER_EMAILS.length) return;
-  GmailApp.sendEmail(MANAGER_EMAILS.join(','), 'New BOL lead: ' + lead.name,
+  var recipients = lead.test ? ['leeparsonsbusiness@gmail.com'] : MANAGER_EMAILS;
+  GmailApp.sendEmail(recipients.join(','), 'New BOL lead: ' + lead.name,
     'New lead just hit the pipeline.\n\nName: ' + lead.name +
     '\nHouse: ' + (lead.propertyInterest || 'Unassigned') +
     '\nPhone: ' + (lead.phone || 'not given') +
