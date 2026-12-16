@@ -15,6 +15,8 @@ import {
 } from "lucide-react";
 import { formatDate } from "@/lib/utils";
 import { MaintenanceModal } from "./MaintenanceModal";
+import { postSheetAction } from "@/lib/sheetsApi";
+import { toast } from "sonner";
 
 interface MaintenanceViewProps {
   tickets: any[];
@@ -36,11 +38,23 @@ export const MaintenanceView: React.FC<MaintenanceViewProps> = ({
   const [filterProperty, setFilterProperty] = useState<string>("ALL");
   const [filterUrgency, setFilterUrgency] = useState<string>("ALL");
 
-  const filteredTickets = tickets.filter((t) => {
+  const filteredTickets = tickets.filter((t) => t.status !== "RESOLVED").filter((t) => {
     if (filterProperty !== "ALL" && t.propertyId !== filterProperty) return false;
     if (filterUrgency !== "ALL" && t.urgency !== filterUrgency) return false;
     return true;
   });
+
+  const handleComplete = async (e: React.MouseEvent, ticket: any) => {
+    e.stopPropagation();
+    if (!window.confirm(`Mark "${ticket.title}" complete? It will be removed from the dashboard.`)) return;
+    try {
+      await postSheetAction({ action: "updateWorkOrder", id: ticket.id, status: "RESOLVED" });
+      toast.success("Maintenance complete — removed from dashboard.");
+      onRefresh();
+    } catch {
+      toast.error("Could not complete work order.");
+    }
+  };
 
   return (
     <div className="space-y-6 animate-in fade-in">
@@ -185,6 +199,14 @@ export const MaintenanceView: React.FC<MaintenanceViewProps> = ({
                       <span>Target: {ticket.roomNumber || "Common Areas"}</span>
                     </div>
 
+                    {activeRole === "OWNER" && (
+                      <button
+                        onClick={(e) => handleComplete(e, ticket)}
+                        className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" /> Complete
+                      </button>
+                    )}
                     <span className="text-amber-500 group-hover:text-amber-400 font-semibold flex items-center gap-0.5">
                       <span>{activeRole === "OWNER" ? "Manage Order" : "View Status"}</span>
                       <ChevronRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
