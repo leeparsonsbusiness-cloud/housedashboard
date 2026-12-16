@@ -311,6 +311,7 @@ export const PipelineView: React.FC<PipelineViewProps> = ({
   const [draggedLeadId, setDraggedLeadId] = useState<string | null>(null);
   const [dragOverStage, setDragOverStage] = useState<string | null>(null);
   const [selectedLead, setSelectedLead] = useState<LiveLead | null>(null);
+  const knownLeadIds = React.useRef<Set<string> | null>(null);
 
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -330,7 +331,20 @@ export const PipelineView: React.FC<PipelineViewProps> = ({
     try {
       const data = await fetchDashboard("manager");
       if (data?.status === "success") {
-        setLeads(data.leads.map(normalizeLead));
+        const normalized = data.leads.map(normalizeLead);
+        // Push alert: toast + browser notification when a new lead lands
+        if (knownLeadIds.current) {
+          normalized
+            .filter((l) => !knownLeadIds.current!.has(l.id))
+            .forEach((l) => {
+              toast.success(`New lead: ${l.name}${l.propertyInterest ? ` — ${l.propertyInterest}` : ""}`);
+              if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+                new Notification("New BOL lead", { body: `${l.name} just hit the pipeline. Claim the tour!` });
+              }
+            });
+        }
+        knownLeadIds.current = new Set(normalized.map((l) => l.id));
+        setLeads(normalized);
         setLastSyncedAt(new Date());
         if (!silent) toast.success(`Synced ${data.leads.length} live leads`);
         // Backup: ask Apps Script to email any Summary Ready leads not yet notified
@@ -348,6 +362,9 @@ export const PipelineView: React.FC<PipelineViewProps> = ({
   }, []);
 
   useEffect(() => {
+    if (typeof Notification !== "undefined" && Notification.permission === "default") {
+      void Notification.requestPermission().catch(() => {});
+    }
     syncLeads({ silent: true });
     const interval = setInterval(() => syncLeads({ silent: true }), 30000);
     return () => clearInterval(interval);
@@ -678,7 +695,7 @@ export const PipelineView: React.FC<PipelineViewProps> = ({
             Applicant Leads, Background Checks & Tour Pipeline
           </h1>
           <p className="text-xs text-warmstone-400 mt-0.5">
-            Click any card for the live dossier · claim tours to earn personal XP.
+            {["Claim the tour, fill the house. Every empty bunk is money sleeping.","Fast replies win good tenants.","Tours today, tenants tomorrow.","Small follow-ups, big occupancy."][new Date().getDate() % 4]} · Click any card for the live dossier.
           </p>
         </div>
 
@@ -919,6 +936,18 @@ export const PipelineView: React.FC<PipelineViewProps> = ({
                                 >
                                   Open Dossier
                                 </button>
+                                {lead.status !== "APPROVED" && lead.status !== "DENIED" && (
+                                  <button
+                                    onClick={() => {
+                                      if (confirm(`Approve ${lead.name}? This auto-sends the application email and creates their tenant record.`)) {
+                                        void persistStatus(lead, "APPROVED", activeManager ? { assignedManager: lead.assignedManager || activeManager.name, managerColor: lead.managerColor || activeManager.color } : undefined);
+                                      }
+                                    }}
+                                    className="px-2 py-0.5 rounded-full bg-emerald-600/80 hover:bg-emerald-500 text-white font-bold"
+                                  >
+                                    Approve
+                                  </button>
+                                )}
 
                                 <select
                                   value={lead.status}

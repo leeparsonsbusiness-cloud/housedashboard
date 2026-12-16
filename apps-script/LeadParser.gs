@@ -19,13 +19,13 @@ var SEARCH_QUERY = 'in:inbox newer_than:14d -label:' + PROCESSED_LABEL + ' -labe
 
 function installLeadParserTrigger() {
   removeLeadParserTriggers();
-  ScriptApp.newTrigger('processBolLeads').timeBased().everyMinutes(5).create();
+  ScriptApp.newTrigger('processBolLeadsV2').timeBased().everyMinutes(5).create();
   Logger.log('BOL lead parser trigger installed (every 5 minutes).');
 }
 
 function removeLeadParserTriggers() {
   ScriptApp.getProjectTriggers().forEach(function (t) {
-    if (t.getHandlerFunction() === 'processBolLeads') ScriptApp.deleteTrigger(t);
+    if (t.getHandlerFunction() === 'processBolLeads' || t.getHandlerFunction() === 'processBolLeadsV2') ScriptApp.deleteTrigger(t);
   });
 }
 
@@ -41,7 +41,7 @@ function processBolLeads() {
     var res = postLead_(lead);
     if (res && res.status === 'success') {
       thread.addLabel(processed);
-      if (res.duplicate) dupes++; else added++;
+      if (res.duplicate) dupes++; else { added++; alertManagersNewLead_(lead); }
     } else {
       Logger.log('Lead POST failed, will retry next run: ' + JSON.stringify(res));
     }
@@ -107,4 +107,89 @@ function firstMatch_(text, re) {
 
 function getOrCreateLabel_(name) {
   return GmailApp.getUserLabelByName(name) || GmailApp.createLabel(name);
+}
+
+// ---- v2: manager alerts, application-on-approval, reminder dispatch ----
+var APPLICATION_LINK = ''; // <-- paste the application form link here
+var MANAGER_EMAILS = ["leeparsonsbusiness@gmail.com", "thebrianhustle@gmail.com", "iam.nonso@icloud.com", "latrellwhite003@gmail.com", "sablesixx@gmail.com", "chinejunwoko@gmail.com", "alannabryant@gmail.com"];
+var MOTIVATIONS = [
+  'Claim the tour, fill the house. Every empty bunk is money sleeping.',
+  'Fast replies win good tenants. First manager to claim sets the tone.',
+  'A full house is a happy house. Check the pipeline, move one lead today.',
+  'Tours today, tenants tomorrow. Keep the momentum.',
+  'Small follow-ups, big occupancy. You got this.'
+];
+
+function processBolLeadsV2() {
+  processBolLeads();
+  sendApplicationEmails_();
+  dispatchReminders_();
+}
+
+function alertManagersNewLead_(lead) {
+  if (!MANAGER_EMAILS.length) return;
+  GmailApp.sendEmail(MANAGER_EMAILS.join(','), 'New BOL lead: ' + lead.name,
+    'New lead just hit the pipeline.\n\nName: ' + lead.name +
+    '\nHouse: ' + (lead.propertyInterest || 'Unassigned') +
+    '\nPhone: ' + (lead.phone || 'not given') +
+    '\nEmail: ' + (lead.email || 'not given') +
+    '\nSource: ' + lead.source +
+    '\n\nOpen the dashboard and claim the tour.\n' +
+    MOTIVATIONS[new Date().getDate() % MOTIVATIONS.length]);
+}
+
+function fetchDashboard_() {
+  var resp = UrlFetchApp.fetch(DASHBOARD_ENDPOINT + '?role=owner', { muteHttpExceptions: true });
+  return JSON.parse(resp.getContentText());
+}
+
+function sendApplicationEmails_() {
+  if (!APPLICATION_LINK) { Logger.log('APPLICATION_LINK not set; skipping application emails.'); return; }
+  var props = PropertiesService.getScriptProperties();
+  var sent = JSON.parse(props.getProperty('applicationsSent') || '{}');
+  var leads = fetchDashboard_().leads || [];
+  leads.forEach(function (l) {
+    var status = String(l.Status || l.status || '');
+    var email = String(l.Email || l.email || '').trim();
+    var name = String(l['Full Name'] || l.name || 'there');
+    if (!/approved/i.test(status) || !email) return;
+    var key = email.toLowerCase();
+    if (sent[key]) return;
+    GmailApp.sendEmail(email, 'Your application — Bohemian Oasis Lodge',
+      'Hi ' + name + ',\n\nGreat news — you are approved to move forward. ' +
+      'Please complete your application here:\n' + APPLICATION_LINK +
+      '\n\nOnce we receive it, we will run our background check and confirm your move-in details (deposit, contract, bunk).\n\n— Bohemian Oasis Lodge');
+    sent[key] = new Date().toISOString();
+    Logger.log('Application sent to ' + email);
+  });
+  props.setProperty('applicationsSent', JSON.stringify(sent));
+}
+
+function dispatchReminders_() {
+  var props = PropertiesService.getScriptProperties();
+  var lastSent = JSON.parse(props.getProperty('remindersSent') || '{}');
+  var reminders = fetchDashboard_().reminders || [];
+  var now = new Date();
+  var days = ['SUNDAY','MONDAY','TUESDAY','WEDNESDAY','THURSDAY','FRIDAY','SATURDAY'];
+  reminders.forEach(function (r) {
+    var active = String(r.Active || 'true').toLowerCase();
+    if (active === 'false' || active === 'no') return;
+    var freq = String(r.Frequency || 'WEEKLY').toUpperCase();
+    var schedule = String(r.Schedule || '').toUpperCase();
+    var time = String(r.Time || '09:00');
+    var dueToday = freq === 'DAILY' || schedule === days[now.getDay()];
+    if (!dueToday) return;
+    var parts = time.split(':');
+    var dueAt = new Date(now); dueAt.setHours(Number(parts[0]) || 9, Number(parts[1]) || 0, 0, 0);
+    if (now < dueAt) return;
+    var key = String(r.ID || r.Title) + '|' + now.toDateString();
+    if (lastSent[key]) return;
+    var to = String(r['Assigned Email'] || '').trim() || MANAGER_EMAILS.join(',');
+    GmailApp.sendEmail(to, 'Reminder: ' + (r.Title || 'Management reminder'),
+      (r.Description || r.Title || '') + '\n\n' +
+      MOTIVATIONS[now.getDate() % MOTIVATIONS.length] + '\n\n— Bohemian Oasis Lodge');
+    lastSent[key] = now.toISOString();
+    Logger.log('Reminder sent: ' + r.Title + ' to ' + to);
+  });
+  props.setProperty('remindersSent', JSON.stringify(lastSent));
 }

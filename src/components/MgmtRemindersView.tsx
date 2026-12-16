@@ -94,6 +94,8 @@ export const MgmtRemindersView: React.FC<MgmtRemindersViewProps> = ({
           }
         });
         setEmailOptions(merged);
+        // Default: every manager gets Geo's reminders unless he unchecks them
+        setSelectedEmails(merged.map((m) => m.email));
       } catch {
         /* keep fallbacks */
       }
