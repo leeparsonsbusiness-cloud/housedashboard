@@ -117,7 +117,7 @@ export const PropertiesView: React.FC<PropertiesViewProps> = ({
               <span>Bohemian Oasis Properties Portfolio</span>
             </h1>
             <p className="text-xs text-warmstone-400 mt-0.5">
-              Select a property lodge below to inspect its 6 room boxes, current occupants, and maintenance orders.
+              Select a property lodge below to inspect its room boxes, current occupants, and maintenance orders.
             </p>
           </div>
           <span className="text-xs text-warmstone-400 hidden sm:block font-serif italic">
@@ -128,7 +128,7 @@ export const PropertiesView: React.FC<PropertiesViewProps> = ({
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {properties.map((property) => {
             const stats = property.stats || {
-              totalRooms: 6,
+              totalRooms: property.totalRooms ?? property.rooms?.length ?? 0,
               occupiedCount: 5,
               vacantCount: 0,
               noticeGivenCount: 1,
@@ -156,7 +156,7 @@ export const PropertiesView: React.FC<PropertiesViewProps> = ({
 
                     <div className="absolute top-4 left-4 flex items-center gap-2">
                       <span className="px-3 py-1 rounded-full bg-warmstone-950/80 backdrop-blur-md text-sand-100 text-xs font-bold shadow-md border border-warmstone-750">
-                        6 Rooms Total
+                        {stats.totalRooms} Rooms Total
                       </span>
                       <span
                         className={`px-3 py-1 rounded-full text-xs font-bold backdrop-blur-md shadow-md ${
@@ -214,7 +214,7 @@ export const PropertiesView: React.FC<PropertiesViewProps> = ({
                   </div>
 
                   <span className="text-amber-500 group-hover:text-amber-400 font-semibold flex items-center gap-1 transition-colors">
-                    <span>Inspect 6 Rooms</span>
+                    <span>Inspect {stats.totalRooms} Rooms</span>
                     <ChevronRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
                   </span>
                 </div>

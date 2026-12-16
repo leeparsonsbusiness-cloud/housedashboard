@@ -11,6 +11,7 @@ export const PROPERTY_CATALOG = [
   {
     id: "victory",
     name: "VICTORY Valley Lodge",
+    roomCount: 6,
     match: (name: string) => /victory/i.test(name),
     address: "11420 Burbank Blvd, Valley Glen / North Hollywood, CA 91601",
     imageUrl:
@@ -19,6 +20,7 @@ export const PROPERTY_CATALOG = [
   {
     id: "west",
     name: "WEST's Bohemian USC Mansion",
+    roomCount: 12,
     match: (name: string) => /west|adams|usc/i.test(name),
     address: "5230 Magnolia Blvd, West Adams / Los Angeles, CA 90018",
     imageUrl: "/properties/west-adams.jpg",
@@ -26,6 +28,7 @@ export const PROPERTY_CATALOG = [
   {
     id: "fig",
     name: "Fig House",
+    roomCount: 7,
     match: (name: string) => /fig/i.test(name),
     address: "Los Angeles, CA",
     imageUrl: "/properties/fig-house.jpg",
@@ -184,7 +187,13 @@ export function buildPropertiesFromTenants(tenantRows: any[], maintenanceRows: a
 
   return PROPERTY_CATALOG.map((meta) => {
     const propertyTenants = tenants.filter((t) => t.propertyId === meta.id);
-    const rooms = Array.from({ length: 6 }, (_, i) => {
+    // Room boxes match each house's sheet: catalog roomCount is the floor,
+    // and any higher room a tenant row references extends the grid automatically.
+    const tenantRoomNumbers = propertyTenants
+      .map((t) => parseInt(String(t.roomNumber).replace(/\D/g, ""), 10))
+      .filter((n) => Number.isFinite(n) && n > 0);
+    const roomTotal = Math.max(meta.roomCount, ...tenantRoomNumbers, 0);
+    const rooms = Array.from({ length: roomTotal }, (_, i) => {
       const roomNumber = `Room ${i + 1}`;
       const roomTenants = propertyTenants.filter((t) => t.roomNumber === roomNumber);
       const activeOrNotice = roomTenants.filter((t) => t.status !== "PAST");
@@ -227,13 +236,13 @@ export function buildPropertiesFromTenants(tenantRows: any[], maintenanceRows: a
       name: meta.name,
       address: meta.address,
       imageUrl: meta.imageUrl,
-      totalRooms: 6,
+      totalRooms: rooms.length,
       rooms,
       maintenanceTickets,
       paymentTransactions: [],
       urgentAlerts: [],
       stats: {
-        totalRooms: 6,
+        totalRooms: rooms.length,
         totalTenants: propertyTenants.filter((t) => t.status !== "PAST").length,
         occupiedCount,
         vacantCount,
