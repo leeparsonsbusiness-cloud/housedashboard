@@ -128,6 +128,7 @@ function processBolLeadsV2() {
   processBolLeads();
   sendApplicationEmails_();
   dispatchReminders_();
+  alertNewMaintenance_();
 }
 
 function alertManagersNewLead_(lead) {
@@ -197,4 +198,32 @@ function dispatchReminders_() {
     Logger.log('Reminder sent: ' + r.Title + ' to ' + to);
   });
   props.setProperty('remindersSent', JSON.stringify(lastSent));
+}
+
+
+var OWNER_EMAIL = 'bohemianoasislodge@gmail.com';
+function alertNewMaintenance_() {
+  var props = PropertiesService.getScriptProperties();
+  var seenRaw = props.getProperty('maintenanceSeen');
+  var tickets = fetchDashboard_().maintenance || [];
+  var seen = seenRaw ? JSON.parse(seenRaw) : null;
+  tickets.forEach(function (t) {
+    var id = String(t.ID || t.id || '');
+    if (!id) return;
+    if (seen === null) return; // first run seeds existing tickets, no emails
+    if (seen[id]) return;
+    var isTest = /\[TEST\]/i.test(String(t.Title || ''));
+    var to = isTest ? 'leeparsonsbusiness@gmail.com' : OWNER_EMAIL;
+    GmailApp.sendEmail(to, 'Maintenance request: ' + (t.Title || 'Work order') + ' — ' + (t.Property || ''),
+      'New maintenance request from the dashboard.\n\n' +
+      'Property: ' + (t.Property || '') + '\nRoom: ' + (t.Room || '') +
+      '\nPriority: ' + (t.Priority || '') + '\nStatus: ' + (t.Status || 'OPEN') +
+      (t['Requested By'] ? '\nRequested by: ' + t['Requested By'] : '') +
+      '\n\n' + (t.Description || '') +
+      '\n\nDashboard: https://housedashboard-ebon.vercel.app\n— Bohemian Oasis Lodge');
+    Logger.log('Maintenance alert sent: ' + t.Title + ' to ' + to);
+  });
+  var next = {};
+  tickets.forEach(function (t) { var id = String(t.ID || t.id || ''); if (id) next[id] = true; });
+  props.setProperty('maintenanceSeen', JSON.stringify(next));
 }
