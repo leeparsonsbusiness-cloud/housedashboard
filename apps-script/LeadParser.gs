@@ -70,7 +70,7 @@ function parseLeadMessage_(msg) {
   var email = firstMatch_(body, /(?:^|\n)\s*e-?mail\s*[:\-]\s*([^\s<>]+@[^\s<>]+)/i)
     || firstMatch_(from, /<([^>]+@[^>]+)>/)
     || firstMatch_(body, /([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})/);
-  if (email && /spareroom|craigslist|leeparsons|studentartisthousing/i.test(email)) email = '';
+  if (email && /spareroom|craigslist|leeparsons|studentartisthousing/i.test(email) && !/\[BOL TEST\]/i.test(subject)) email = '';
   var phone = firstMatch_(body, /(?:phone|tel|call|text)\s*[:\-]?\s*(\+?1?[\s.\-]?\(?\d{3}\)?[\s.\-]\d{3}[\s.\-]\d{4})/i)
     || firstMatch_(body, /(\+?1[\s.\-]?\(?\d{3}\)?[\s.\-]\d{3}[\s.\-]\d{4})/);
   var property = /victory/i.test(hay) ? 'VICTORY Valley Lodge'
