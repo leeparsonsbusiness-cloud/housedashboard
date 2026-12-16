@@ -212,3 +212,59 @@ export function csvRowToTenantPayload(row: Record<string, string>): Record<strin
     HiddenFields: get("HiddenFields", "hiddenFields") || "",
   };
 }
+
+/**
+ * Auto-create a tenant record when a lead is Approved (pipeline order:
+ * claim -> tour -> approve -> application/background -> tenant).
+ * Dedupes against existing tenants by email, phone, or name+property.
+ */
+export async function ensureTenantFromLead(lead: {
+  name: string;
+  email?: string;
+  phone?: string;
+  propertyInterest?: string;
+  moveInDate?: string;
+  assignedManager?: string;
+}): Promise<{ created: boolean; duplicate?: boolean; error?: string }> {
+  try {
+    const interest = String(lead.propertyInterest || "");
+    const property = /victory/i.test(interest)
+      ? "VICTORY Valley Lodge"
+      : /fig/i.test(interest)
+        ? "Fig House"
+        : /west|adams|bohemian|usc/i.test(interest)
+          ? "WEST's Bohemian USC Mansion"
+          : interest || "Unassigned";
+    const roomMatch = interest.match(/room\s*(\d+)/i);
+    const rentMatch = interest.match(/\$\s?(\d{3,4})/);
+    const email = String(lead.email || "").trim().toLowerCase();
+    const phoneDigits = String(lead.phone || "").replace(/\D/g, "");
+    const dash = await fetchDashboard("owner");
+    const exists = dash.tenants.some((t: any) => {
+      const tEmail = String(t.Email || t.email || "").trim().toLowerCase();
+      const tPhone = String(t.Phone || t.phone || "").replace(/\D/g, "");
+      const tName = String(t["Resident Name"] || t.name || "").trim().toLowerCase();
+      if (email && tEmail && email === tEmail) return true;
+      if (phoneDigits.length >= 10 && tPhone.endsWith(phoneDigits.slice(-10))) return true;
+      return tName === lead.name.trim().toLowerCase() && String(t.Property || "") === property;
+    });
+    if (exists) return { created: false, duplicate: true };
+    const res = await postSheetAction({
+      action: "addTenant",
+      name: lead.name,
+      email: lead.email || "",
+      phone: lead.phone || "",
+      property,
+      room: roomMatch ? `Room ${roomMatch[1]}` : "Unassigned",
+      moveInDate: lead.moveInDate || "",
+      monthlyRent: rentMatch ? Number(rentMatch[1]) : 0,
+      status: "Active",
+      privateNotes: `Auto-created on lead approval${lead.assignedManager ? ` by ${lead.assignedManager}` : ""}. Assign room/bunk, deposit, and contract.`,
+      hiddenFields: "privateNotes,monthlyRent,securityDeposit,paymentHistory,leaseUrl",
+    });
+    if (res?.status === "success") return { created: true };
+    return { created: false, error: res?.error || "addTenant failed" };
+  } catch (err) {
+    return { created: false, error: String(err) };
+  }
+}

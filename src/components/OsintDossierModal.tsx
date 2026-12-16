@@ -19,7 +19,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
-import { postSheetAction } from "@/lib/sheetsApi";
+import { ensureTenantFromLead, postSheetAction } from "@/lib/sheetsApi";
 import type { ManagerProfile } from "@/lib/auth";
 import { readRiskRating, type LiveLead } from "@/components/PipelineView";
 
@@ -148,6 +148,16 @@ export const OsintDossierModal: React.FC<OsintDossierModalProps> = ({
         return;
       }
       toast.success(`Applicant ${lead.name} moved to ${sheetStatus}`);
+      if (newStatus === "APPROVED") {
+        const t = await ensureTenantFromLead({
+          name: lead.name, email: lead.email, phone: lead.phone,
+          propertyInterest: lead.propertyInterest, moveInDate: lead.moveInDate,
+          assignedManager: lead.assignedManager || activeManager?.name,
+        });
+        if (t.created) toast.success(`Tenant record created for ${lead.name} — assign room/bunk`);
+        else if (t.duplicate) toast.info(`${lead.name} already has a tenant record`);
+        else toast.error(`Approved, but tenant auto-add failed: ${t.error}`);
+      }
       onStatusUpdate?.(lead.id, newStatus, {
         status: newStatus,
         sheetStatus,

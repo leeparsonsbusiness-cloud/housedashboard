@@ -16,7 +16,7 @@ import {
   Calendar,
 } from "lucide-react";
 import { toast } from "sonner";
-import { fetchDashboard, postSheetAction } from "@/lib/sheetsApi";
+import { ensureTenantFromLead, fetchDashboard, postSheetAction } from "@/lib/sheetsApi";
 import { OsintDossierModal } from "@/components/OsintDossierModal";
 import type { ManagerProfile } from "@/lib/auth";
 import { PROPERTY_NAMES } from "@/lib/sheetTransforms";
@@ -412,6 +412,16 @@ export const PipelineView: React.FC<PipelineViewProps> = ({
       }
       const stageObj = PIPELINE_STAGES.find((s) => s.id === newColumnId);
       toast.success(`Moved ${lead.name} → ${stageObj?.label || newSheetStatus}`);
+      if (newColumnId === "APPROVED") {
+        const t = await ensureTenantFromLead({
+          name: lead.name, email: lead.email, phone: lead.phone,
+          propertyInterest: lead.propertyInterest, moveInDate: lead.moveInDate,
+          assignedManager: extra?.assignedManager || lead.assignedManager,
+        });
+        if (t.created) toast.success(`Tenant record created for ${lead.name} — assign room/bunk`);
+        else if (t.duplicate) toast.info(`${lead.name} already has a tenant record`);
+        else toast.error(`Approved, but tenant auto-add failed: ${t.error}`);
+      }
     } catch (err) {
       console.error(err);
       setLeads(previous);
