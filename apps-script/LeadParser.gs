@@ -42,6 +42,9 @@ function processBolLeads() {
     if (res && res.status === 'success') {
       thread.addLabel(processed);
       if (res.duplicate) dupes++; else { added++; alertManagersNewLead_(lead); }
+    } else if (res && /internal management email/i.test(String(res.error || ''))) {
+      thread.addLabel(skipped); skips++;
+      Logger.log('Lead skipped by backend (internal email), labeled skipped.');
     } else {
       Logger.log('Lead POST failed, will retry next run: ' + JSON.stringify(res));
     }
