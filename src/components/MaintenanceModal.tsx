@@ -12,6 +12,7 @@ interface MaintenanceModalProps {
   ticket?: any | null;
   properties: any[];
   activeRole: "OWNER" | "MANAGER";
+  requestedBy?: string;
   onSuccess: () => void;
 }
 
@@ -21,6 +22,7 @@ export const MaintenanceModal: React.FC<MaintenanceModalProps> = ({
   ticket,
   properties,
   activeRole,
+  requestedBy,
   onSuccess,
 }) => {
   const [propertyId, setPropertyId] = useState("");
@@ -82,6 +84,7 @@ export const MaintenanceModal: React.FC<MaintenanceModalProps> = ({
           title,
           description,
           priority: priorityToSheetLabel(urgency),
+          requestedBy: requestedBy || (activeRole === "OWNER" ? "Geo (Owner)" : "Manager"),
         });
 
         if (activeRole === "MANAGER") {

@@ -20,6 +20,7 @@ interface MaintenanceViewProps {
   tickets: any[];
   properties: any[];
   activeRole: "OWNER" | "MANAGER";
+  requestedBy?: string;
   onRefresh: () => void;
 }
 
@@ -27,6 +28,7 @@ export const MaintenanceView: React.FC<MaintenanceViewProps> = ({
   tickets,
   properties,
   activeRole,
+  requestedBy,
   onRefresh,
 }) => {
   const [selectedTicket, setSelectedTicket] = useState<any | null>(null);
@@ -202,6 +204,7 @@ export const MaintenanceView: React.FC<MaintenanceViewProps> = ({
         ticket={selectedTicket}
         properties={properties}
         activeRole={activeRole}
+        requestedBy={requestedBy}
         onSuccess={onRefresh}
       />
     </div>

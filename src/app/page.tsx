@@ -274,6 +274,7 @@ export default function Home() {
             tickets={tickets}
             properties={properties}
             activeRole={activeRole}
+            requestedBy={activeRole === "OWNER" ? "Geo (Owner)" : activeManager?.name}
             onRefresh={fetchAllData}
           />
         )}
