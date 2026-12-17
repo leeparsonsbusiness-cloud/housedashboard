@@ -224,7 +224,7 @@ export const PinLoginModal: React.FC<PinLoginModalProps> = ({
             >
               <span className="text-2xl">👑</span>
               <span className="font-bold text-sm text-sand-100">Geo&apos;s View</span>
-              <span className="text-[10px] text-warmstone-400">Financials, Reminders & Docs</span>
+              <span className="text-[10px] text-warmstone-400">Leads, Reminders & Docs</span>
             </button>
 
             <button
