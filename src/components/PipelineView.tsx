@@ -14,12 +14,20 @@ import {
   Inbox,
   Home,
   Calendar,
+  ClipboardPaste,
 } from "lucide-react";
 import { toast } from "sonner";
 import { ensureTenantFromLead, fetchDashboard, postSheetAction } from "@/lib/sheetsApi";
 import { OsintDossierModal } from "@/components/OsintDossierModal";
-import type { ManagerProfile } from "@/lib/auth";
+import { PasteLeadModal } from "@/components/PasteLeadModal";
+import type { AppRole, ManagerProfile } from "@/lib/auth";
 import { PROPERTY_NAMES } from "@/lib/sheetTransforms";
+import {
+  buildAddLeadPayload,
+  inferLeadName,
+  isInternalManagementEmail,
+  type AddLeadDraft,
+} from "@/lib/parseLeadPaste";
 
 /** Sheet Status labels → Kanban column IDs */
 const STATUS_TO_COLUMN: Record<string, string> = {
@@ -114,6 +122,7 @@ export type LiveLead = {
 
 interface PipelineViewProps {
   activeManager?: ManagerProfile | null;
+  activeRole?: AppRole;
   onOpenDossier?: (lead: LiveLead) => void;
   onLeadStatusChange?: (lead: LiveLead, newStatus: string) => void;
 }
@@ -300,6 +309,7 @@ function computeManagerXp(leads: LiveLead[], managerName?: string | null) {
 
 export const PipelineView: React.FC<PipelineViewProps> = ({
   activeManager = null,
+  activeRole = "MANAGER",
   onOpenDossier,
   onLeadStatusChange,
 }) => {
@@ -308,6 +318,10 @@ export const PipelineView: React.FC<PipelineViewProps> = ({
   const [isSyncing, setIsSyncing] = useState(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null);
   const [isAddLeadModalOpen, setIsAddLeadModalOpen] = useState(false);
+  const [isPasteLeadOpen, setIsPasteLeadOpen] = useState(false);
+  const [isPasteSubmitting, setIsPasteSubmitting] = useState(false);
+  const [justAddedName, setJustAddedName] = useState<string | null>(null);
+  const [highlightId, setHighlightId] = useState<string | null>(null);
   const [draggedLeadId, setDraggedLeadId] = useState<string | null>(null);
   const [dragOverStage, setDragOverStage] = useState<string | null>(null);
   const [selectedLead, setSelectedLead] = useState<LiveLead | null>(null);
@@ -325,7 +339,7 @@ export const PipelineView: React.FC<PipelineViewProps> = ({
   const [isResetting, setIsResetting] = useState(false);
   const [isClearing, setIsClearing] = useState(false);
 
-  const syncLeads = useCallback(async (opts?: { silent?: boolean }) => {
+  const syncLeads = useCallback(async (opts?: { silent?: boolean; quietNew?: boolean }): Promise<LiveLead[] | null> => {
     const silent = opts?.silent ?? false;
     if (!silent) setIsSyncing(true);
     try {
@@ -333,7 +347,7 @@ export const PipelineView: React.FC<PipelineViewProps> = ({
       if (data?.status === "success") {
         const normalized = data.leads.map(normalizeLead);
         // Push alert: toast + browser notification when a new lead lands
-        if (knownLeadIds.current) {
+        if (knownLeadIds.current && !opts?.quietNew) {
           normalized
             .filter((l) => !knownLeadIds.current!.has(l.id))
             .forEach((l) => {
@@ -349,12 +363,15 @@ export const PipelineView: React.FC<PipelineViewProps> = ({
         if (!silent) toast.success(`Synced ${data.leads.length} live leads`);
         // Backup: ask Apps Script to email any Summary Ready leads not yet notified
         void postSheetAction({ action: "checkLeadNotifications" }).catch(() => {});
+        return normalized;
       } else if (!silent) {
         toast.error("Unexpected response from leads endpoint.");
       }
+      return null;
     } catch (err) {
       console.error(err);
       if (!silent) toast.error("Failed to sync leads from live pipeline.");
+      return null;
     } finally {
       setIsLoading(false);
       setIsSyncing(false);
@@ -369,6 +386,19 @@ export const PipelineView: React.FC<PipelineViewProps> = ({
     const interval = setInterval(() => syncLeads({ silent: true }), 30000);
     return () => clearInterval(interval);
   }, [syncLeads]);
+
+  useEffect(() => {
+    if (!highlightId) return;
+    const timer = window.setTimeout(() => setHighlightId(null), 8000);
+    const escaped =
+      typeof CSS !== "undefined" && CSS.escape ? CSS.escape(highlightId) : highlightId;
+    document.querySelector(`[data-lead-id="${escaped}"]`)?.scrollIntoView({
+      behavior: "smooth",
+      inline: "center",
+      block: "nearest",
+    });
+    return () => window.clearTimeout(timer);
+  }, [highlightId]);
 
   const xpStats = useMemo(
     () => computeManagerXp(leads, activeManager?.name),
@@ -542,6 +572,70 @@ export const PipelineView: React.FC<PipelineViewProps> = ({
     }
   };
 
+  const handlePasteLead = async (draft: AddLeadDraft): Promise<boolean> => {
+    if (isInternalManagementEmail(draft.email)) {
+      toast.error(
+        "That email belongs to house management, so it can't be saved as the lead email. Clear it — the full paste still goes in Raw Notes."
+      );
+      return false;
+    }
+
+    const savedName = inferLeadName({
+      name: draft.name,
+      email: draft.email,
+      phone: draft.phone,
+      rawNotes: draft.rawNotes,
+    });
+    if (!savedName) {
+      toast.error("Paste a message, or add a name, email, or phone.");
+      return false;
+    }
+
+    setIsPasteSubmitting(true);
+    try {
+      const sheetRes = await postSheetAction(
+        buildAddLeadPayload({
+          ...draft,
+          name: savedName,
+        })
+      );
+      if (sheetRes?.status === "error") {
+        toast.error(sheetRes.error || "Couldn't save that lead to the live pipeline.");
+        return false;
+      }
+
+      if (sheetRes?.duplicate) {
+        toast.message(`${savedName} is already in the pipeline — no duplicate row added.`);
+      } else {
+        toast.success(
+          `${savedName} is in the live pipeline under Running Background. House managers can see it now.`
+        );
+        setJustAddedName(savedName);
+      }
+      const refreshed = await syncLeads({ silent: true, quietNew: true });
+      const email = draft.email.trim().toLowerCase();
+      const phoneDigits = draft.phone.replace(/\D/g, "");
+      const found = (refreshed || []).find((lead) => {
+        if (email && lead.email.trim().toLowerCase() === email) return true;
+        const leadPhone = lead.phone.replace(/\D/g, "");
+        if (phoneDigits.length >= 7 && leadPhone.endsWith(phoneDigits.slice(-10))) return true;
+        return lead.name.trim().toLowerCase() === savedName.toLowerCase();
+      });
+      setHighlightId(found?.id ?? null);
+      if (!refreshed) {
+        toast.message("Lead saved. Hit Sync Leads if it isn't on the board yet.");
+      }
+      return true;
+    } catch {
+      toast.error("Couldn't reach the live pipeline. Try again.");
+      return false;
+    } finally {
+      setIsPasteSubmitting(false);
+    }
+  };
+
+  const isOwner = activeRole === "OWNER";
+
   const handleClearAllLeads = async () => {
     if (
       !confirm(
@@ -602,6 +696,7 @@ export const PipelineView: React.FC<PipelineViewProps> = ({
   return (
     <div className="space-y-6">
       {/* Per-manager Ops XP Bar */}
+      {!isOwner && (
       <div className="bg-warmstone-900 border border-warmstone-800 rounded-3xl p-4 shadow-lg">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
           <div className="flex items-center gap-2.5">
@@ -677,6 +772,7 @@ export const PipelineView: React.FC<PipelineViewProps> = ({
           />
         </div>
       </div>
+      )}
 
       {/* Pipeline Top Banner */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-warmstone-900 p-5 rounded-3xl border border-warmstone-800 shadow-xl">
@@ -695,49 +791,80 @@ export const PipelineView: React.FC<PipelineViewProps> = ({
             Applicant Leads, Background Checks & Tour Pipeline
           </h1>
           <p className="text-xs text-warmstone-400 mt-0.5">
-            {["Claim the tour, fill the house. Every empty bunk is money sleeping.","Fast replies win good tenants.","Tours today, tenants tomorrow.","Small follow-ups, big occupancy."][new Date().getDate() % 4]} · Click any card for the live dossier.
+            {isOwner
+              ? "Paste a lead from email, Craigslist, SpareRoom, SMS, or Facebook. Managers see it on this board right away."
+              : `${["Claim the tour, fill the house. Every empty bunk is money sleeping.", "Fast replies win good tenants.", "Tours today, tenants tomorrow.", "Small follow-ups, big occupancy."][new Date().getDate() % 4]} · Click any card for the live dossier.`}
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
+          <button
+            onClick={() => setIsPasteLeadOpen(true)}
+            className="flex items-center justify-center gap-2 min-h-11 px-4 py-2.5 w-full sm:w-auto bg-gradient-to-r from-amber-700 to-amber-800 hover:from-amber-600 hover:to-amber-700 text-sand-50 border border-amber-600/50 font-bold rounded-xl text-sm shadow-md shadow-amber-950/40 transition-all"
+          >
+            <ClipboardPaste className="w-4 h-4 text-amber-200" />
+            <span>Add Lead</span>
+          </button>
+
           <button
             onClick={() => syncLeads()}
             disabled={isSyncing}
-            className="flex items-center gap-2 px-4 py-2 bg-warmstone-800 hover:bg-warmstone-700 text-sand-100 border border-warmstone-700 font-bold rounded-xl text-xs transition-all disabled:opacity-50"
+            className="flex items-center justify-center gap-2 min-h-11 px-4 py-2 bg-warmstone-800 hover:bg-warmstone-700 text-sand-100 border border-warmstone-700 font-bold rounded-xl text-xs transition-all disabled:opacity-50"
           >
             <RefreshCw className={`w-4 h-4 text-amber-400 ${isSyncing ? "animate-spin" : ""}`} />
             <span>Sync Leads</span>
           </button>
 
-          <button
-            onClick={() => setIsAddLeadModalOpen(true)}
-            className="flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-amber-700 to-amber-800 hover:from-amber-600 hover:to-amber-700 text-sand-50 border border-amber-600/50 font-bold rounded-xl text-xs shadow-md shadow-amber-950/40 transition-all"
-          >
-            <Plus className="w-4 h-4 text-amber-200" />
-            <span>Ingest Inbound Lead</span>
-          </button>
+          {!isOwner && (
+            <>
+              <button
+                onClick={() => setIsAddLeadModalOpen(true)}
+                className="flex items-center gap-2 min-h-11 px-4 py-2 bg-warmstone-800 hover:bg-warmstone-700 text-sand-100 border border-warmstone-700 font-bold rounded-xl text-xs transition-all"
+              >
+                <Plus className="w-4 h-4 text-amber-200" />
+                <span>Ingest Inbound Lead</span>
+              </button>
 
-          <button
-            onClick={handleClearAllLeads}
-            disabled={isClearing}
-            className="flex items-center gap-2 px-3.5 py-2 bg-rose-950/40 hover:bg-rose-950/70 text-rose-300 border border-rose-700/40 rounded-xl text-xs font-semibold transition-all disabled:opacity-50"
-            title="Delete every lead row from the live Google Sheet"
-          >
-            {isClearing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
-            <span>{isClearing ? "Clearing…" : "Clear All Leads"}</span>
-          </button>
+              <button
+                onClick={handleClearAllLeads}
+                disabled={isClearing}
+                className="flex items-center gap-2 min-h-11 px-3.5 py-2 bg-rose-950/40 hover:bg-rose-950/70 text-rose-300 border border-rose-700/40 rounded-xl text-xs font-semibold transition-all disabled:opacity-50"
+                title="Delete every lead row from the live Google Sheet"
+              >
+                {isClearing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
+                <span>{isClearing ? "Clearing…" : "Clear All Leads"}</span>
+              </button>
 
-          <button
-            onClick={handleSimulateMonthlyReset}
-            disabled={isResetting}
-            className="flex items-center gap-2 px-3.5 py-2 bg-warmstone-950 hover:bg-warmstone-800 text-warmstone-300 border border-warmstone-800 rounded-xl text-xs font-semibold transition-all disabled:opacity-50"
-            title="Archives Approved/Denied applicants in local archive"
-          >
-            <RotateCcw className={`w-3.5 h-3.5 ${isResetting ? "animate-spin" : ""}`} />
-            <span>Simulate 1st of Month Reset</span>
-          </button>
+              <button
+                onClick={handleSimulateMonthlyReset}
+                disabled={isResetting}
+                className="flex items-center gap-2 min-h-11 px-3.5 py-2 bg-warmstone-950 hover:bg-warmstone-800 text-warmstone-300 border border-warmstone-800 rounded-xl text-xs font-semibold transition-all disabled:opacity-50"
+                title="Archives Approved/Denied applicants in local archive"
+              >
+                <RotateCcw className={`w-3.5 h-3.5 ${isResetting ? "animate-spin" : ""}`} />
+                <span>Simulate 1st of Month Reset</span>
+              </button>
+            </>
+          )}
         </div>
       </div>
+
+      {justAddedName && (
+        <div className="flex items-start justify-between gap-3 px-4 py-3 rounded-2xl border border-emerald-700/40 bg-emerald-950/40 text-emerald-100 text-sm">
+          <p>
+            <strong className="font-semibold">{justAddedName}</strong> is in the live pipeline
+            under Running Background, so house managers can see it now.
+          </p>
+          <button
+            type="button"
+            onClick={() => setJustAddedName(null)}
+            className="min-h-11 min-w-11 text-emerald-200/80 hover:text-emerald-50"
+            aria-label="Dismiss confirmation"
+          >
+            ✕
+          </button>
+        </div>
+      )}
 
       {isLoading ? (
         <div className="min-h-[320px] flex flex-col items-center justify-center gap-3 text-warmstone-400">
@@ -749,16 +876,24 @@ export const PipelineView: React.FC<PipelineViewProps> = ({
           <Inbox className="w-10 h-10 text-warmstone-600" />
           <h3 className="text-base font-serif font-bold text-sand-200">No live leads yet</h3>
           <p className="text-xs text-center max-w-md">
-            The Google Sheet pipeline is empty. New inbound inquiries will appear here automatically —
-            or hit Sync Leads after adding rows to the sheet.
+            The Google Sheet pipeline is empty. Paste a lead, or hit Sync Leads after new rows land in the sheet.
           </p>
-          <button
-            onClick={() => syncLeads()}
-            className="mt-2 px-4 py-2 bg-warmstone-800 hover:bg-warmstone-700 border border-warmstone-700 text-sand-100 rounded-xl text-xs font-semibold flex items-center gap-2"
-          >
-            <RefreshCw className="w-3.5 h-3.5 text-amber-400" />
-            Sync Leads
-          </button>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <button
+              onClick={() => setIsPasteLeadOpen(true)}
+              className="mt-2 min-h-11 px-4 py-2 bg-gradient-to-r from-amber-700 to-amber-800 text-sand-50 border border-amber-600/50 rounded-xl text-sm font-semibold flex items-center gap-2"
+            >
+              <ClipboardPaste className="w-4 h-4" />
+              Add Lead
+            </button>
+            <button
+              onClick={() => syncLeads()}
+              className="mt-2 min-h-11 px-4 py-2 bg-warmstone-800 hover:bg-warmstone-700 border border-warmstone-700 text-sand-100 rounded-xl text-xs font-semibold flex items-center gap-2"
+            >
+              <RefreshCw className="w-3.5 h-3.5 text-amber-400" />
+              Sync Leads
+            </button>
+          </div>
         </div>
       ) : (
         <div className="touch-scroll overflow-x-auto pb-4 -mx-1 px-1 snap-x snap-mandatory">
@@ -814,11 +949,14 @@ export const PipelineView: React.FC<PipelineViewProps> = ({
                           return (
                             <div
                               key={lead.id}
+                              data-lead-id={lead.id}
                               draggable
                               onDragStart={(e) => handleDragStart(e, lead.id)}
                               onClick={() => openDossier(lead)}
                               className={`bg-warmstone-950 p-3.5 rounded-2xl border transition-all cursor-pointer hover:border-warmstone-600 hover:shadow-lg space-y-2 group relative ${
-                                isDragging
+                                highlightId === lead.id
+                                  ? "ring-2 ring-emerald-400 border-emerald-400"
+                                  : isDragging
                                   ? "opacity-40 scale-95 border-amber-500"
                                   : isFlagged
                                     ? "border-terracotta-600/40 shadow-terracotta-950/20"
@@ -1150,6 +1288,13 @@ export const PipelineView: React.FC<PipelineViewProps> = ({
           </div>
         </div>
       )}
+
+      <PasteLeadModal
+        isOpen={isPasteLeadOpen}
+        isSubmitting={isPasteSubmitting}
+        onClose={() => setIsPasteLeadOpen(false)}
+        onSubmit={handlePasteLead}
+      />
     </div>
   );
 };

@@ -97,12 +97,7 @@ export const Header: React.FC<HeaderProps> = ({
 
           <nav className="hidden lg:flex items-center p-1 bg-[var(--bo-nav-bg)] border border-[var(--bo-border)] rounded-2xl max-w-[52%] overflow-x-auto touch-scroll">
             {navBtn("PROPERTIES", "Properties", <Home className="w-3.5 h-3.5" />)}
-            {navBtn(
-              "PIPELINE",
-              "Leads Pipeline",
-              <Kanban className="w-3.5 h-3.5" />,
-              activeRole === "MANAGER"
-            )}
+            {navBtn("PIPELINE", "Leads Pipeline", <Kanban className="w-3.5 h-3.5" />)}
             {navBtn(
               "REMINDERS",
               "MGMT Reminders",
@@ -194,12 +189,7 @@ export const Header: React.FC<HeaderProps> = ({
         <div className="hidden sm:block lg:hidden pb-2.5 -mx-1">
           <nav className="flex items-center gap-1 p-1 bg-[var(--bo-nav-bg)] border border-[var(--bo-border)] rounded-2xl overflow-x-auto touch-scroll">
             {navBtn("PROPERTIES", "Properties", <Home className="w-3.5 h-3.5" />)}
-            {navBtn(
-              "PIPELINE",
-              "Leads",
-              <Kanban className="w-3.5 h-3.5" />,
-              activeRole === "MANAGER"
-            )}
+            {navBtn("PIPELINE", "Leads", <Kanban className="w-3.5 h-3.5" />)}
             {navBtn(
               "REMINDERS",
               "Reminders",
@@ -220,13 +210,7 @@ export const Header: React.FC<HeaderProps> = ({
       {mobileOpen && (
         <div className="sm:hidden border-t border-[var(--bo-border)] bg-[var(--bo-header-bg)] px-3 py-3 space-y-1 animate-in fade-in">
           {navBtn("PROPERTIES", "Properties", <Home className="w-4 h-4" />, true, true)}
-          {navBtn(
-            "PIPELINE",
-            "Leads Pipeline",
-            <Kanban className="w-4 h-4" />,
-            activeRole === "MANAGER",
-            true
-          )}
+          {navBtn("PIPELINE", "Leads Pipeline", <Kanban className="w-4 h-4" />, true, true)}
           {navBtn(
             "REMINDERS",
             "MGMT Reminders",

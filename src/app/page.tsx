@@ -102,9 +102,6 @@ export default function Home() {
     if (session.role === "MANAGER" && (currentTab === "LEDGER" || currentTab === "REMINDERS")) {
       setCurrentTab("PROPERTIES");
     }
-    if (session.role === "OWNER" && currentTab === "PIPELINE") {
-      setCurrentTab("PROPERTIES");
-    }
   };
 
   const handleLock = () => {
@@ -141,10 +138,6 @@ export default function Home() {
     persistRole(role);
     if (role === "MANAGER" && (currentTab === "LEDGER" || currentTab === "REMINDERS")) {
       setCurrentTab("PROPERTIES");
-    }
-    if (role === "OWNER" && currentTab === "PIPELINE") {
-      setCurrentTab("PROPERTIES");
-      setActiveManager(null);
     }
   };
 
@@ -263,8 +256,11 @@ export default function Home() {
             onOpenAddTenant={() => setIsAddTenantOpen(true)}
             onRefresh={fetchAllData}
           />
-        ) : currentTab === "PIPELINE" && activeRole === "MANAGER" ? (
-          <PipelineView activeManager={activeManager} />
+        ) : currentTab === "PIPELINE" ? (
+          <PipelineView
+            activeManager={activeRole === "MANAGER" ? activeManager : null}
+            activeRole={activeRole}
+          />
         ) : currentTab === "REMINDERS" && activeRole === "OWNER" ? (
           <MgmtRemindersView reminders={reminders} onRefresh={fetchAllData} />
         ) : currentTab === "LEDGER" && activeRole === "OWNER" ? (
